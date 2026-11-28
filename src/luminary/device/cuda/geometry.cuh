@@ -20,17 +20,16 @@ LUMINARY_KERNEL void geometry_process_tasks() {
   for (int i = 0; i < task_count; i++) {
     HANDLE_DEVICE_ABORT();
 
-    const uint32_t task_base_address      = task_get_base_address(task_offset + i, TASK_STATE_BUFFER_INDEX_POSTSORT);
-    DeviceTask task                       = task_load(task_base_address);
-    const DeviceTaskThroughput throughput = task_throughput_load(task_base_address);
-    const DeviceTaskTrace trace           = task_trace_load(task_base_address);
-    DeviceTaskMediumStack medium          = task_medium_load(task_base_address);
+    const uint32_t task_base_address = task_get_base_address(task_offset + i, TASK_STATE_BUFFER_INDEX_POSTSORT);
+    DeviceTask task                  = task_load(task_base_address);
+    DeviceTaskThroughput throughput  = task_throughput_load(task_base_address);
+    const DeviceTaskTrace trace      = task_trace_load(task_base_address);
+    DeviceTaskMediumStack medium     = task_medium_load(task_base_address);
 
-    const TaskFlags flags   = throughput.flags;
-    const bool split_replay = path_id_is_split_replay(task.path_id, flags);
-    const bool split_allowed =
-      device.settings.first_hit_split_count_minus_one != 0 && (flags & STATE_FLAG_SPLIT_ALLOWED) != 0
-      && path_id_get_depth(task.path_id) < device.state.max_depth;
+    const TaskFlags flags    = throughput.flags;
+    const bool split_replay  = path_id_is_split_replay(task.path_id, flags);
+    const bool split_allowed = device.settings.first_hit_split_count_minus_one != 0 && (flags & STATE_FLAG_SPLIT_ALLOWED) != 0
+                               && path_id_get_depth(task.path_id) < device.state.max_depth;
 
     const vec3 ray_origin = task.origin;
     task.origin           = add_vector(task.origin, scale_vector(task.ray, trace.depth));
@@ -57,12 +56,10 @@ LUMINARY_KERNEL void geometry_process_tasks() {
       const bool split_smooth_refraction = has_surface && is_smooth && is_translucent;
       const bool has_rest                = has_surface && ((is_smooth == false) || has_diffuse);
 
-      const uint32_t fixed_count =
-        (uint32_t) split_transparent + (uint32_t) split_smooth_reflection + (uint32_t) split_smooth_refraction;
+      const uint32_t fixed_count = (uint32_t) split_transparent + (uint32_t) split_smooth_reflection + (uint32_t) split_smooth_refraction;
       const uint32_t requested_splits = device.settings.first_hit_split_count_minus_one + 1u;
-      const uint32_t rest_count =
-        has_rest ? ((requested_splits > fixed_count) ? (requested_splits - fixed_count) : 1u) : 0u;
-      const uint32_t total_splits = fixed_count + rest_count;
+      const uint32_t rest_count       = has_rest ? ((requested_splits > fixed_count) ? (requested_splits - fixed_count) : 1u) : 0u;
+      const uint32_t total_splits     = fixed_count + rest_count;
 
       did_split = total_splits > 1u;
 
@@ -151,8 +148,10 @@ LUMINARY_KERNEL void geometry_process_tasks() {
     // Bounce Ray Sampling
     ////////////////////////////////////////////////////////////////////
 
-    BSDFSampleInfo<MATERIAL_GEOMETRY> bounce_info =
-      bsdf_sample<MaterialContextGeometry::RANDOM_GI>(ctx, task.path_id, sampling_mode);
+    if (path_id_get_depth(task.path_id) >= device.state.max_depth)
+      continue;
+
+    BSDFSampleInfo<MATERIAL_GEOMETRY> bounce_info = bsdf_sample<MaterialContextGeometry::RANDOM_GI>(ctx, task.path_id, sampling_mode);
 
     ////////////////////////////////////////////////////////////////////
     // Update delta path state
@@ -189,48 +188,50 @@ LUMINARY_KERNEL void geometry_process_tasks() {
     if (did_split)
       new_state &= ~STATE_FLAG_SPLIT_ALLOWED;
 
-    if (path_id_get_depth(task.path_id) < device.state.max_depth && russian_roulette_apply(task.path_id, flags, bounce_info.weight)) {
-      const DeviceTaskThroughput throughput = task_throughput_load(task_base_address);
+    if (russian_roulette_apply(task.path_id, flags, bounce_info.weight) == false)
+      continue;
 
-      const uint32_t dst_task_base_address = task_get_base_address(trace_count++, TASK_STATE_BUFFER_INDEX_PRESORT);
+    // Reload to keep register usage low!
+    throughput = task_throughput_load(task_base_address);
 
-      RGBF record = record_unpack(throughput.record);
-      record      = mul_color(record, bounce_info.weight);
+    const uint32_t dst_task_base_address = task_get_base_address(trace_count++, TASK_STATE_BUFFER_INDEX_PRESORT);
 
-      DeviceTask bounce_task;
-      bounce_task.origin  = apply_safe_offset(ctx.position, ctx.face_normal, bounce_info.ray);
-      bounce_task.ray     = bounce_info.ray;
-      bounce_task.path_id = task.path_id;
-      path_id_increment_depth(bounce_task.path_id);
+    RGBF record = record_unpack(throughput.record);
+    record      = mul_color(record, bounce_info.weight);
 
-      task_store(dst_task_base_address, bounce_task);
+    DeviceTask bounce_task;
+    bounce_task.origin  = apply_safe_offset(ctx.position, ctx.face_normal, bounce_info.ray);
+    bounce_task.ray     = bounce_info.ray;
+    bounce_task.path_id = task.path_id;
+    path_id_increment_depth(bounce_task.path_id);
 
-      DeviceTaskThroughput bounce_throughput;
-      bounce_throughput.record        = record_pack(scale_color(record, bounce_scale));
-      bounce_throughput.results_index = throughput.results_index;
-      bounce_throughput.flags         = new_state;
+    task_store(dst_task_base_address, bounce_task);
 
-      task_throughput_store(dst_task_base_address, bounce_throughput);
-      task_result_set_live(throughput.results_index, 1);
+    DeviceTaskThroughput bounce_throughput;
+    bounce_throughput.record        = record_pack(scale_color(record, bounce_scale));
+    bounce_throughput.results_index = throughput.results_index;
+    bounce_throughput.flags         = new_state;
 
-      // Apply medium transition.
-      if (bounce_info.is_transparent_pass && is_pass_through == false) {
-        const bool refraction_is_inside = ctx.params.flags & MATERIAL_FLAG_REFRACTION_IS_INSIDE;
+    task_throughput_store(dst_task_base_address, bounce_throughput);
+    task_result_set_live(throughput.results_index, 1);
 
-        float new_ior = 1.0f;
-        if (refraction_is_inside == false) {
-          // The material only stores the IOR ratio, we mirror what we do during material context construction and compute the materials
-          // actual IOR.
-          const float ray_ior   = medium_stack_ior_peek(medium, refraction_is_inside);
-          const float ior_ratio = material_get_float<MATERIAL_GEOMETRY_PARAM_IOR>(ctx.params);
-          new_ior               = ray_ior / ior_ratio;
-        }
+    // Apply medium transition.
+    if (bounce_info.is_transparent_pass && is_pass_through == false) {
+      const bool refraction_is_inside = ctx.params.flags & MATERIAL_FLAG_REFRACTION_IS_INSIDE;
 
-        medium_stack_ior_modify(medium, new_ior, refraction_is_inside == false);
+      float new_ior = 1.0f;
+      if (refraction_is_inside == false) {
+        // The material only stores the IOR ratio, we mirror what we do during material context construction and compute the materials
+        // actual IOR.
+        const float ray_ior   = medium_stack_ior_peek(medium, refraction_is_inside);
+        const float ior_ratio = material_get_float<MATERIAL_GEOMETRY_PARAM_IOR>(ctx.params);
+        new_ior               = ray_ior / ior_ratio;
       }
 
-      task_medium_store(dst_task_base_address, medium);
+      medium_stack_ior_modify(medium, new_ior, refraction_is_inside == false);
     }
+
+    task_medium_store(dst_task_base_address, medium);
   }
 
   device.ptrs.trace_counts[THREAD_ID] = trace_count;

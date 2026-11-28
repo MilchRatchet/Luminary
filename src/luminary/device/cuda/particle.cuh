@@ -57,6 +57,9 @@ LUMINARY_KERNEL void particle_process_tasks() {
     // Bounce Ray Sampling
     ////////////////////////////////////////////////////////////////////
 
+    if (path_id_get_depth(task.path_id) >= device.state.max_depth)
+      continue;
+
     BSDFSampleInfo<MATERIAL_PARTICLE> bounce_info = bsdf_sample<MaterialContextParticle::RANDOM_GI>(ctx, task.path_id);
 
     uint32_t new_state = flags;
@@ -70,30 +73,31 @@ LUMINARY_KERNEL void particle_process_tasks() {
       new_state &= ~STATE_FLAG_CAMERA_DIRECTION;
     }
 
-    if (path_id_get_depth(task.path_id) < device.state.max_depth && russian_roulette_apply(task.path_id, flags, bounce_info.weight)) {
-      RGBF record = record_unpack(throughput.record);
-      record      = mul_color(record, bounce_info.weight);
+    if (russian_roulette_apply(task.path_id, flags, bounce_info.weight) == false)
+      continue;
 
-      const uint32_t dst_task_base_address = task_get_base_address(trace_count++, TASK_STATE_BUFFER_INDEX_PRESORT);
+    RGBF record = record_unpack(throughput.record);
+    record      = mul_color(record, bounce_info.weight);
 
-      DeviceTask bounce_task;
-      bounce_task.origin  = ctx.position;
-      bounce_task.ray     = bounce_info.ray;
-      bounce_task.path_id = task.path_id;
-      path_id_increment_depth(bounce_task.path_id);
+    const uint32_t dst_task_base_address = task_get_base_address(trace_count++, TASK_STATE_BUFFER_INDEX_PRESORT);
 
-      task_store(dst_task_base_address, bounce_task);
+    DeviceTask bounce_task;
+    bounce_task.origin  = ctx.position;
+    bounce_task.ray     = bounce_info.ray;
+    bounce_task.path_id = task.path_id;
+    path_id_increment_depth(bounce_task.path_id);
 
-      DeviceTaskThroughput bounce_throughput;
-      bounce_throughput.record        = record_pack(record);
-      bounce_throughput.results_index = throughput.results_index;
-      task_result_set_live(throughput.results_index, 1);
-      bounce_throughput.flags = new_state;
+    task_store(dst_task_base_address, bounce_task);
 
-      task_throughput_store(dst_task_base_address, bounce_throughput);
+    DeviceTaskThroughput bounce_throughput;
+    bounce_throughput.record        = record_pack(record);
+    bounce_throughput.results_index = throughput.results_index;
+    task_result_set_live(throughput.results_index, 1);
+    bounce_throughput.flags = new_state;
 
-      task_medium_store(dst_task_base_address, medium);
-    }
+    task_throughput_store(dst_task_base_address, bounce_throughput);
+
+    task_medium_store(dst_task_base_address, medium);
   }
 
   device.ptrs.trace_counts[THREAD_ID] = trace_count;

@@ -301,6 +301,9 @@ LUMINARY_FUNCTION float volume_integrate_transmittance_fog(const vec3 origin, co
 }
 
 LUMINARY_FUNCTION RGBF volume_integrate_transmittance(const VolumeType volume_type, const vec3 origin, const vec3 ray, const float depth) {
+  if (volume_type == VOLUME_TYPE_NONE)
+    return splat_color(1.0f);
+
   const VolumeDescriptor volume = volume_get_descriptor_preset(volume_type);
 
   const VolumePath path = volume_compute_path(volume, origin, ray, depth);

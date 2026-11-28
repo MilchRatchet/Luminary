@@ -28,10 +28,9 @@ LUMINARY_KERNEL void ocean_process_tasks() {
     const TaskFlags flags                 = throughput.flags;
     DeviceTaskMediumStack medium          = task_medium_load(task_base_address);
 
-    const bool split_replay = path_id_is_split_replay(task.path_id, flags);
-    const bool split_allowed =
-      device.settings.first_hit_split_count_minus_one != 0 && (flags & STATE_FLAG_SPLIT_ALLOWED) != 0
-      && path_id_get_depth(task.path_id) < device.state.max_depth;
+    const bool split_replay  = path_id_is_split_replay(task.path_id, flags);
+    const bool split_allowed = device.settings.first_hit_split_count_minus_one != 0 && (flags & STATE_FLAG_SPLIT_ALLOWED) != 0
+                               && path_id_get_depth(task.path_id) < device.state.max_depth;
     if (split_allowed && split_replay == false) {
       task_split_enqueue(task, trace, throughput, medium, 2);
     }
@@ -71,6 +70,9 @@ LUMINARY_KERNEL void ocean_process_tasks() {
     // Bounce Ray Sampling
     ////////////////////////////////////////////////////////////////////
 
+    if (path_id_get_depth(task.path_id) >= device.state.max_depth)
+      continue;
+
     const BSDFSamplingMode sampling_mode =
       split_allowed ? (split_replay ? BSDFSamplingMode::REFRACTION_ONLY : BSDFSamplingMode::REFLECTION_ONLY) : BSDFSamplingMode::RESAMPLE;
     BSDFSampleInfo<MATERIAL_GEOMETRY> bounce_info = bsdf_sample<MaterialContextGeometry::RANDOM_GI>(ctx, task.path_id, sampling_mode);
@@ -81,37 +83,38 @@ LUMINARY_KERNEL void ocean_process_tasks() {
 
     new_state &= ~(STATE_FLAG_CAMERA_DIRECTION | STATE_FLAG_SPLIT_ALLOWED);
 
-    if (path_id_get_depth(task.path_id) < device.state.max_depth && russian_roulette_apply(task.path_id, flags, bounce_info.weight)) {
-      RGBF record = record_unpack(throughput.record);
-      record      = mul_color(record, bounce_info.weight);
+    if (russian_roulette_apply(task.path_id, flags, bounce_info.weight) == false)
+      continue;
 
-      DeviceTask bounce_task;
-      bounce_task.origin  = bounce_pos;
-      bounce_task.ray     = bounce_info.ray;
-      bounce_task.path_id = task.path_id;
-      path_id_increment_depth(bounce_task.path_id);
+    RGBF record = record_unpack(throughput.record);
+    record      = mul_color(record, bounce_info.weight);
 
-      // Apply medium transition.
-      if (bounce_info.is_transparent_pass) {
-        const bool refraction_is_inside = ctx.params.flags & MATERIAL_FLAG_REFRACTION_IS_INSIDE;
+    DeviceTask bounce_task;
+    bounce_task.origin  = bounce_pos;
+    bounce_task.ray     = bounce_info.ray;
+    bounce_task.path_id = task.path_id;
+    path_id_increment_depth(bounce_task.path_id);
 
-        medium_stack_ior_modify(medium, device.ocean.refractive_index, refraction_is_inside == false);
-        medium_stack_volume_modify(medium, VOLUME_TYPE_OCEAN, refraction_is_inside == false);
-      }
+    // Apply medium transition.
+    if (bounce_info.is_transparent_pass) {
+      const bool refraction_is_inside = ctx.params.flags & MATERIAL_FLAG_REFRACTION_IS_INSIDE;
 
-      const uint32_t dst_task_base_address = task_get_base_address(trace_count++, TASK_STATE_BUFFER_INDEX_PRESORT);
-
-      task_store(dst_task_base_address, bounce_task);
-
-      DeviceTaskThroughput bounce_throughput;
-      bounce_throughput.record        = record_pack(record);
-      bounce_throughput.results_index = throughput.results_index;
-      task_result_set_live(throughput.results_index, 1);
-      bounce_throughput.flags = new_state;
-
-      task_throughput_store(dst_task_base_address, bounce_throughput);
-      task_medium_store(dst_task_base_address, medium);
+      medium_stack_ior_modify(medium, device.ocean.refractive_index, refraction_is_inside == false);
+      medium_stack_volume_modify(medium, VOLUME_TYPE_OCEAN, refraction_is_inside == false);
     }
+
+    const uint32_t dst_task_base_address = task_get_base_address(trace_count++, TASK_STATE_BUFFER_INDEX_PRESORT);
+
+    task_store(dst_task_base_address, bounce_task);
+
+    DeviceTaskThroughput bounce_throughput;
+    bounce_throughput.record        = record_pack(record);
+    bounce_throughput.results_index = throughput.results_index;
+    task_result_set_live(throughput.results_index, 1);
+    bounce_throughput.flags = new_state;
+
+    task_throughput_store(dst_task_base_address, bounce_throughput);
+    task_medium_store(dst_task_base_address, medium);
   }
 
   device.ptrs.trace_counts[THREAD_ID] = trace_count;

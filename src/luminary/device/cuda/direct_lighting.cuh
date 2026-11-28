@@ -522,9 +522,16 @@ LUMINARY_FUNCTION RGBF direct_lighting_bsdf_evaluate_task(
 
   const RGBF visibility = shadow_evaluate(shadow_task);
 
+  if (color_any(visibility) == false)
+    return splat_color(0.0f);
+
   const uint16_t volume_id = medium_stack_volume_peek(medium, false);
 
   light_color = mul_color(light_color, visibility);
+
+  if (color_any(light_color) == false)
+    return splat_color(0.0f);
+
   light_color = mul_color(light_color, volume_integrate_transmittance((VolumeType) volume_id, task.origin, direct_light_task.ray, dist));
 
   return light_color;
