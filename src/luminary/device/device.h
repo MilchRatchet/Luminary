@@ -6,6 +6,7 @@
 #include "device_bsdf.h"
 #include "device_cloud.h"
 #include "device_constant_memory_manager.h"
+#include "device_context.h"
 #include "device_embedded_data.h"
 #include "device_light.h"
 #include "device_material_manager.h"
@@ -13,11 +14,8 @@
 #include "device_mesh.h"
 #include "device_mesh_instance_manager.h"
 #include "device_omm.h"
-#include "device_output.h"
 #include "device_particle.h"
 #include "device_physical_camera.h"
-#include "device_post.h"
-#include "device_renderer.h"
 #include "device_result_interface.h"
 #include "device_sky.h"
 #include "device_staging_manager.h"
@@ -113,9 +111,7 @@ struct Device {
   DeviceMaterialManager* materials;
   DeviceMeshInstanceManager* instances;
   DeviceWorkBuffers* work_buffers;
-  DevicePost* post;
-  DeviceRenderer* renderer;
-  DeviceOutput* output;
+  DeviceContext* context;
   DeviceAbort* abort;
   GBufferMetaState gbuffer_meta_state;
   DeviceCloudNoise* cloud_noise;

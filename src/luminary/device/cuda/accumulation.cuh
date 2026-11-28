@@ -107,7 +107,8 @@ LUMINARY_KERNEL void accumulation_collect_results_first_sample() {
   accumulation_collect_finished_paths<true>();
 }
 
-LUMINARY_KERNEL void accumulation_generate_result() {
+template <bool REPLAY, bool CAPTURE>
+LUMINARY_FUNCTION void accumulation_generate_result_impl(DeviceOutputPixel* snapshot) {
   HANDLE_DEVICE_ABORT();
 
   const uint32_t width  = device.settings.window_width;
@@ -116,7 +117,9 @@ LUMINARY_KERNEL void accumulation_generate_result() {
   const uint32_t offset_x = device.settings.window_x;
   const uint32_t offset_y = device.settings.window_y;
 
-  const uint32_t amount = width * height;
+  const uint32_t amount     = width * height;
+  const uint32_t mode       = device.settings.adaptive_sampling_output_mode;
+  const bool minimize_error = device.camera.use_local_error_minimization && mode == LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY;
 
   for (uint32_t window_index = THREAD_ID; window_index < amount; window_index += NUM_THREADS) {
     HANDLE_DEVICE_ABORT();
@@ -126,17 +129,37 @@ LUMINARY_KERNEL void accumulation_generate_result() {
 
     const uint32_t index = x + y * device.settings.width;
 
-    const uint32_t sample_count = adaptive_sampling_get_sample_count(x, y);
-    const float normalization   = 1.0f / sample_count;
+    DeviceOutputPixel pixel = {};
+    if constexpr (REPLAY) {
+      pixel = snapshot[window_index];
+    }
+    else {
+      pixel.sample_count        = adaptive_sampling_get_sample_count(x, y);
+      const float normalization = 1.0f / pixel.sample_count;
 
+      if (CAPTURE || minimize_error || mode == LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_ERROR) {
+        pixel.variance = adaptive_sampling_get_pixel_variance_and_color(x, y, normalization, pixel.color);
+      }
+      else if (mode == LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY) {
+        pixel.color.r = __ldcs(device.ptrs.frame_first_moment[FRAME_CHANNEL_RED] + index) * normalization;
+        pixel.color.g = __ldcs(device.ptrs.frame_first_moment[FRAME_CHANNEL_GREEN] + index) * normalization;
+        pixel.color.b = __ldcs(device.ptrs.frame_first_moment[FRAME_CHANNEL_BLUE] + index) * normalization;
+      }
+
+      if (CAPTURE || mode == LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_SAMPLE_DISTRIBUTION)
+        pixel.tasks_per_pixel = adaptive_sampling_get_current_tasks_per_pixel(x, y);
+
+      if constexpr (CAPTURE)
+        snapshot[window_index] = pixel;
+    }
+
+    const float normalization = 1.0f / pixel.sample_count;
     RGBF result;
-    switch (device.settings.adaptive_sampling_output_mode) {
+    switch (mode) {
       case LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY: {
-        if (device.camera.use_local_error_minimization) {
-          RGBF center_mean;
-          const float center_variance = adaptive_sampling_get_pixel_variance_and_color(x, y, normalization, center_mean);
-
-          const float center_error = center_variance * normalization;
+        result = pixel.color;
+        if (minimize_error) {
+          const float center_error = pixel.variance * normalization;
 
           const uint32_t window_x_end = offset_x + width - 1;
           const uint32_t window_y_end = offset_y + height - 1;
@@ -154,13 +177,21 @@ LUMINARY_KERNEL void accumulation_generate_result() {
               if (xi == x && yi == y)
                 continue;
 
-              const uint32_t sample_count_neighbour = adaptive_sampling_get_sample_count(xi, yi);
-              const float norm_neighbour            = 1.0f / sample_count_neighbour;
+              RGBF color;
+              float variance;
+              float norm_neighbour;
+              if constexpr (REPLAY) {
+                const DeviceOutputPixel neighbour = snapshot[(xi - offset_x) + (yi - offset_y) * width];
+                color                             = neighbour.color;
+                variance                          = neighbour.variance;
+                norm_neighbour                    = 1.0f / neighbour.sample_count;
+              }
+              else {
+                norm_neighbour = 1.0f / adaptive_sampling_get_sample_count(xi, yi);
+                variance       = adaptive_sampling_get_pixel_variance_and_color(xi, yi, norm_neighbour, color);
+              }
 
-              RGBF neighbour_first_moment;
-              const float variance = adaptive_sampling_get_pixel_variance_and_color(xi, yi, norm_neighbour, neighbour_first_moment);
-
-              neighbour_mean = add_color(neighbour_mean, neighbour_first_moment);
+              neighbour_mean = add_color(neighbour_mean, color);
 
               // TODO: Use coefficient of variation
               neighbour_error += variance * norm_neighbour;
@@ -174,22 +205,12 @@ LUMINARY_KERNEL void accumulation_generate_result() {
             neighbour_error *= neighbour_norm;
 
             const float t = remap01(center_error, 0.0f, 8.0f * neighbour_error);
-            result        = lerp_color(center_mean, neighbour_mean, t);
+            result        = lerp_color(pixel.color, neighbour_mean, t);
           }
-          else {
-            result = center_mean;
-          }
-        }
-        else {
-          result.r = __ldcs(device.ptrs.frame_first_moment[FRAME_CHANNEL_RED] + index) * normalization;
-          result.g = __ldcs(device.ptrs.frame_first_moment[FRAME_CHANNEL_GREEN] + index) * normalization;
-          result.b = __ldcs(device.ptrs.frame_first_moment[FRAME_CHANNEL_BLUE] + index) * normalization;
         }
       } break;
       case LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_ERROR: {
-        float luminance;
-        const float variance        = adaptive_sampling_get_pixel_variance(x, y, normalization, luminance);
-        const float coeff_variation = adaptive_sampling_compute_coefficient_of_variation(variance, luminance);
+        const float coeff_variation = adaptive_sampling_compute_coefficient_of_variation(pixel.variance, color_luminance(pixel.color));
 
         // Relative standard error (RSE)
         const float rse = sqrtf(normalization) * coeff_variation;
@@ -202,9 +223,7 @@ LUMINARY_KERNEL void accumulation_generate_result() {
         result = get_color(red, green, blue);
       } break;
       case LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_SAMPLE_DISTRIBUTION: {
-        const uint32_t tasks_per_pixel = adaptive_sampling_get_current_tasks_per_pixel(x, y);
-
-        const float rel_value = ((float) tasks_per_pixel) / ADAPTIVE_SAMPLING_MAX_SAMPLING_RATE;
+        const float rel_value = ((float) pixel.tasks_per_pixel) / ADAPTIVE_SAMPLING_MAX_SAMPLING_RATE;
 
         result = splat_color(rel_value);
       } break;
@@ -214,6 +233,15 @@ LUMINARY_KERNEL void accumulation_generate_result() {
     __stcs(device.ptrs.frame_result[FRAME_CHANNEL_GREEN] + index, result.g);
     __stcs(device.ptrs.frame_result[FRAME_CHANNEL_BLUE] + index, result.b);
   }
+}
+
+LUMINARY_KERNEL void accumulation_generate_result(const KernelArgsAccumulationGenerateResult args) {
+  if (args.replay)
+    accumulation_generate_result_impl<true, false>(args.snapshot);
+  else if (args.snapshot != nullptr)
+    accumulation_generate_result_impl<false, true>(args.snapshot);
+  else
+    accumulation_generate_result_impl<false, false>(nullptr);
 }
 
 LUMINARY_FUNCTION RGBF
@@ -233,11 +261,11 @@ LUMINARY_FUNCTION RGBF
   return get_color(red, green, blue);
 }
 
-LUMINARY_KERNEL void accumulation_generate_result_undersampling() {
+LUMINARY_KERNEL void accumulation_generate_result_undersampling(const KernelArgsAccumulationGenerateResult args) {
   HANDLE_DEVICE_ABORT();
 
-  const uint32_t undersampling_stage     = (device.state.undersampling & UNDERSAMPLING_STAGE_MASK) >> UNDERSAMPLING_STAGE_SHIFT;
-  const uint32_t undersampling_iteration = device.state.undersampling & UNDERSAMPLING_ITERATION_MASK;
+  const uint32_t undersampling_stage     = (args.undersampling & UNDERSAMPLING_STAGE_MASK) >> UNDERSAMPLING_STAGE_SHIFT;
+  const uint32_t undersampling_iteration = args.undersampling & UNDERSAMPLING_ITERATION_MASK;
 
   LUMINARY_ASSUME(undersampling_stage > 0);
 
@@ -256,19 +284,28 @@ LUMINARY_KERNEL void accumulation_generate_result_undersampling() {
   for (uint32_t index = THREAD_ID; index < amount; index += NUM_THREADS) {
     HANDLE_DEVICE_ABORT();
 
-    const uint32_t dst_y = index / width;
-    const uint32_t dst_x = index - dst_y * width;
-
-    const uint32_t base_x = dst_x << undersampling_stage;
-    const uint32_t base_y = dst_y << undersampling_stage;
-
-    RGBF result = splat_color(0.0f);
-    for (uint32_t sample_id = undersampling_iteration; sample_id < 4; sample_id++) {
-      const RGBF pixel = accumulation_load_undersampling_pixel(base_x, base_y, scale, sample_id);
-      result           = add_color(result, pixel);
+    RGBF result;
+    if (args.replay) {
+      result = args.snapshot[index].color;
     }
+    else {
+      const uint32_t dst_y = index / width;
+      const uint32_t dst_x = index - dst_y * width;
 
-    result = scale_color(result, color_scale);
+      const uint32_t base_x = dst_x << undersampling_stage;
+      const uint32_t base_y = dst_y << undersampling_stage;
+
+      result = splat_color(0.0f);
+      for (uint32_t sample_id = undersampling_iteration; sample_id < 4; sample_id++) {
+        const RGBF pixel = accumulation_load_undersampling_pixel(base_x, base_y, scale, sample_id);
+        result           = add_color(result, pixel);
+      }
+
+      result = scale_color(result, color_scale);
+
+      if (args.snapshot != nullptr)
+        args.snapshot[index].color = result;
+    }
 
     __stcs(device.ptrs.frame_result[FRAME_CHANNEL_RED] + index, result.r);
     __stcs(device.ptrs.frame_result[FRAME_CHANNEL_GREEN] + index, result.g);

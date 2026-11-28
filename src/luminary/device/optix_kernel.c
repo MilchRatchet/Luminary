@@ -299,7 +299,7 @@ LuminaryResult optix_kernel_execute(OptixKernel* kernel, Device* device) {
   }
 
   OPTIX_FAILURE_HANDLE(optixLaunch(
-    kernel->pipeline, device->renderer->stream, device->cuda_device_const_memory, sizeof(DeviceConstantMemory), &kernel->shaders,
+    kernel->pipeline, device->context->renderer->stream, device->cuda_device_const_memory, sizeof(DeviceConstantMemory), &kernel->shaders,
     MAX_THREADS_PER_BLOCK, device->properties.optimal_block_count, launch_tasks_per_thread));
 
   return LUMINARY_SUCCESS;

@@ -83,6 +83,19 @@ struct KernelArgsLightComputeIntensity {
   float* dst_intensities;
 } typedef KernelArgsLightComputeIntensity;
 
+struct DeviceOutputPixel {
+  RGBF color;
+  float variance;
+  uint32_t sample_count : (PATH_ID_SAMPLE_BITS + 1);
+  uint32_t tasks_per_pixel : (31 - PATH_ID_SAMPLE_BITS);
+} typedef DeviceOutputPixel;
+
+struct KernelArgsAccumulationGenerateResult {
+  DeviceOutputPixel* snapshot;
+  uint32_t undersampling;
+  bool replay;
+} typedef KernelArgsAccumulationGenerateResult;
+
 struct KernelArgsGenerateFinalImage {
   LuminaryTonemapParams tonemap_params;
   uint8_t undersampling;

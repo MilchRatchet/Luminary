@@ -1,7 +1,6 @@
 #include "device_output.h"
 
 #include "device.h"
-#include "device_renderer.h"
 #include "internal_error.h"
 #include "kernel_args.h"
 
@@ -50,14 +49,6 @@ LuminaryResult device_output_get_recurring_enabled(DeviceOutput* output, bool* r
   __CHECK_NULL_ARGUMENT(output);
 
   *recurring_enabled = output->recurring_outputs_enabled;
-
-  return LUMINARY_SUCCESS;
-}
-
-LuminaryResult device_output_set_output_dirty(DeviceOutput* output) {
-  __CHECK_NULL_ARGUMENT(output);
-
-  output->recurring_output_is_dirty = true;
 
   return LUMINARY_SUCCESS;
 }
@@ -208,7 +199,7 @@ LuminaryResult device_output_register_callback(DeviceOutput* output, CUhostFn ca
 }
 
 static LuminaryResult _device_output_generate_output(
-  DeviceOutput* output, Device* device, DeviceOutputCallbackData* callback_data, CUevent callback_event) {
+  DeviceOutput* output, Device* device, DeviceOutputCallbackData* callback_data, CUevent callback_event, uint32_t undersampling) {
   __CHECK_NULL_ARGUMENT(output);
   __CHECK_NULL_ARGUMENT(device);
 
@@ -224,7 +215,7 @@ static LuminaryResult _device_output_generate_output(
   args.dst           = DEVICE_PTR(output->device_buffer);
   args.width         = width;
   args.height        = height;
-  args.undersampling = device->undersampling_state;
+  args.undersampling = undersampling;
 
   __FAILURE_HANDLE(
     kernel_execute_with_args(device->cuda_kernels[CUDA_KERNEL_TYPE_CONVERT_RGBF_TO_ARGB8], (void*) &args, device->stream_output));
@@ -238,19 +229,6 @@ static LuminaryResult _device_output_generate_output(
   return LUMINARY_SUCCESS;
 }
 
-static bool _device_output_recurring_needs_queueing(DeviceOutput* output) {
-  __CHECK_NULL_ARGUMENT(output);
-
-  if (output->recurring_outputs_enabled == false)
-    return false;
-
-  if (output->recurring_output_is_dirty)
-    return true;
-
-  // TODO: Do we still need any advanced logic here with adaptive sampling?
-  return true;
-}
-
 static bool _device_output_request_needs_queueing(DeviceOutputRequest* request, const uint32_t current_sample_count) {
   if (request->queued)
     return false;
@@ -261,17 +239,11 @@ static bool _device_output_request_needs_queueing(DeviceOutputRequest* request, 
   return true;
 }
 
-LuminaryResult device_output_will_output(DeviceOutput* output, DeviceRenderer* renderer, bool* does_output) {
+LuminaryResult device_output_will_output(DeviceOutput* output, uint32_t sample_count, bool* does_output) {
   __CHECK_NULL_ARGUMENT(output);
-  __CHECK_NULL_ARGUMENT(renderer);
   __CHECK_NULL_ARGUMENT(does_output);
 
-  uint32_t aggregate_sample_count;
-  __FAILURE_HANDLE(device_renderer_get_total_executed_samples(renderer, &aggregate_sample_count));
-
-  bool generate_output = false;
-
-  generate_output |= _device_output_recurring_needs_queueing(output);
+  bool generate_output = output->recurring_outputs_enabled;
 
   uint32_t num_output_requests;
   __FAILURE_HANDLE(array_get_num_elements(output->output_requests, &num_output_requests));
@@ -279,7 +251,7 @@ LuminaryResult device_output_will_output(DeviceOutput* output, DeviceRenderer* r
   for (uint32_t output_request_id = 0; output_request_id < num_output_requests; output_request_id++) {
     DeviceOutputRequest* output_request = output->output_requests + output_request_id;
 
-    generate_output |= _device_output_request_needs_queueing(output_request, aggregate_sample_count);
+    generate_output |= _device_output_request_needs_queueing(output_request, sample_count);
   }
 
   *does_output = generate_output;
@@ -287,16 +259,13 @@ LuminaryResult device_output_will_output(DeviceOutput* output, DeviceRenderer* r
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult device_output_generate_output(DeviceOutput* output, Device* device, uint32_t render_event_id) {
+LuminaryResult device_output_generate_output(DeviceOutput* output, Device* device, DeviceOutputFrame frame, bool recurring_only) {
   __CHECK_NULL_ARGUMENT(output);
   __CHECK_NULL_ARGUMENT(device);
 
-  uint32_t aggregate_sample_count;
-  __FAILURE_HANDLE(device_renderer_get_total_executed_samples(device->renderer, &aggregate_sample_count));
-
   KernelArgsGenerateFinalImage generate_final_image_args;
   generate_final_image_args.tonemap_params = output->tonemap_params;
-  generate_final_image_args.undersampling  = device->undersampling_state;
+  generate_final_image_args.undersampling  = frame.undersampling;
 
   __FAILURE_HANDLE(kernel_execute_with_args(
     device->cuda_kernels[CUDA_KERNEL_TYPE_GENERATE_FINAL_IMAGE], (void*) &generate_final_image_args, device->stream_main));
@@ -304,57 +273,56 @@ LuminaryResult device_output_generate_output(DeviceOutput* output, Device* devic
   CUDA_FAILURE_HANDLE(cuEventRecord(output->event_output_ready, device->stream_main));
   CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_output, output->event_output_ready, CU_EVENT_WAIT_DEFAULT));
 
-  if (_device_output_recurring_needs_queueing(output) == true) {
+  if (output->recurring_outputs_enabled) {
     __DEBUG_ASSERT(output->width > 0 && output->height > 0);
-
-    output->recurring_output_is_dirty = false;
 
     DeviceOutputCallbackData* data = output->callback_data + output->callback_index;
 
-    data->render_event_id                      = render_event_id;
+    data->render_event_id                      = frame.render_event_id;
     data->descriptor.is_recurring_output       = true;
     data->descriptor.device_index              = data->common.device_index;
     data->descriptor.output_request_id         = 0;
     data->descriptor.meta_data.width           = output->width;
     data->descriptor.meta_data.height          = output->height;
-    data->descriptor.meta_data.sample_count    = aggregate_sample_count;
-    data->descriptor.meta_data.is_first_output = (device->undersampling_state & UNDERSAMPLING_FIRST_SAMPLE_MASK) != 0;
+    data->descriptor.meta_data.sample_count    = frame.sample_count;
+    data->descriptor.meta_data.is_first_output = recurring_only == false && (frame.undersampling & UNDERSAMPLING_FIRST_SAMPLE_MASK) != 0;
 
     __FAILURE_HANDLE(vault_handle_create(&data->descriptor.data_handle, output->buffer_objects[output->buffer_index]));
 
     CUevent event_output_callback = output->event_output_callback[output->callback_index];
 
-    __FAILURE_HANDLE(_device_output_generate_output(output, device, data, event_output_callback));
+    __FAILURE_HANDLE(_device_output_generate_output(output, device, data, event_output_callback, frame.undersampling));
 
     output->buffer_index   = (output->buffer_index + 1) % DEVICE_OUTPUT_BUFFER_COUNT;
     output->callback_index = (output->callback_index + 1) % DEVICE_OUTPUT_CALLBACK_COUNT;
   }
 
-  uint32_t num_output_requests;
-  __FAILURE_HANDLE(array_get_num_elements(output->output_requests, &num_output_requests));
+  uint32_t num_output_requests = 0;
+  if (recurring_only == false)
+    __FAILURE_HANDLE(array_get_num_elements(output->output_requests, &num_output_requests));
 
   for (uint32_t output_request_id = 0; output_request_id < num_output_requests; output_request_id++) {
     DeviceOutputRequest* output_request = output->output_requests + output_request_id;
 
-    if (_device_output_request_needs_queueing(output_request, aggregate_sample_count) == false)
+    if (_device_output_request_needs_queueing(output_request, frame.sample_count) == false)
       continue;
 
     DeviceOutputCallbackData* data = output->callback_data + output->callback_index;
 
-    data->render_event_id                      = render_event_id;
+    data->render_event_id                      = frame.render_event_id;
     data->descriptor.is_recurring_output       = false;
     data->descriptor.device_index              = data->common.device_index;
     data->descriptor.output_request_id         = output_request->id;
     data->descriptor.meta_data.width           = output_request->props.width;
     data->descriptor.meta_data.height          = output_request->props.height;
-    data->descriptor.meta_data.sample_count    = aggregate_sample_count;
-    data->descriptor.meta_data.is_first_output = (device->undersampling_state & UNDERSAMPLING_FIRST_SAMPLE_MASK) != 0;
+    data->descriptor.meta_data.sample_count    = frame.sample_count;
+    data->descriptor.meta_data.is_first_output = (frame.undersampling & UNDERSAMPLING_FIRST_SAMPLE_MASK) != 0;
 
     __FAILURE_HANDLE(vault_handle_create(&data->descriptor.data_handle, output_request->buffer_object));
 
     CUevent event_output_callback = output->event_output_callback[output->callback_index];
 
-    __FAILURE_HANDLE(_device_output_generate_output(output, device, data, event_output_callback));
+    __FAILURE_HANDLE(_device_output_generate_output(output, device, data, event_output_callback, frame.undersampling));
 
     output->callback_index = (output->callback_index + 1) % DEVICE_OUTPUT_CALLBACK_COUNT;
 

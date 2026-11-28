@@ -467,7 +467,7 @@ LuminaryResult device_adaptive_sampler_update(
   *buffers_have_changed = false;
 
   uint32_t tile_count;
-  __FAILURE_HANDLE(device_renderer_get_tile_count(device->renderer, device, 0, &tile_count));
+  __FAILURE_HANDLE(device_renderer_get_tile_count(device->context->renderer, device, 0, &tile_count));
 
   const uint32_t subtile_count = tile_count * WARP_SIZE;
 

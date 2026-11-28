@@ -45,10 +45,12 @@ static const CUDAKernelConfig cuda_kernel_configs[CUDA_KERNEL_TYPE_COUNT] = {
   [CUDA_KERNEL_TYPE_PARTICLE_PROCESS_TASKS_DEBUG] = {.name = "particle_process_tasks_debug", .param_size = 0},
   [CUDA_KERNEL_TYPE_PARTICLE_GENERATE]            = {.name = "particle_generate", .param_size = sizeof(KernelArgsParticleGenerate)},
   [CUDA_KERNEL_TYPE_LIGHT_COMPUTE_INTENSITY] = {.name = "light_compute_intensity", .param_size = sizeof(KernelArgsLightComputeIntensity)},
-  [CUDA_KERNEL_TYPE_ACCUMULATION_COLLECT_RESULTS]               = {.name = "accumulation_collect_results", .param_size = 0},
-  [CUDA_KERNEL_TYPE_ACCUMULATION_COLLECT_RESULTS_FIRST_SAMPLE]  = {.name = "accumulation_collect_results_first_sample", .param_size = 0},
-  [CUDA_KERNEL_TYPE_ACCUMULATION_GENERATE_RESULT]               = {.name = "accumulation_generate_result", .param_size = 0},
-  [CUDA_KERNEL_TYPE_ACCUMULATION_GENERATE_RESULT_UNDERSAMPLING] = {.name = "accumulation_generate_result_undersampling", .param_size = 0},
+  [CUDA_KERNEL_TYPE_ACCUMULATION_COLLECT_RESULTS]              = {.name = "accumulation_collect_results", .param_size = 0},
+  [CUDA_KERNEL_TYPE_ACCUMULATION_COLLECT_RESULTS_FIRST_SAMPLE] = {.name = "accumulation_collect_results_first_sample", .param_size = 0},
+  [CUDA_KERNEL_TYPE_ACCUMULATION_GENERATE_RESULT] =
+    {.name = "accumulation_generate_result", .param_size = sizeof(KernelArgsAccumulationGenerateResult)},
+  [CUDA_KERNEL_TYPE_ACCUMULATION_GENERATE_RESULT_UNDERSAMPLING] =
+    {.name = "accumulation_generate_result_undersampling", .param_size = sizeof(KernelArgsAccumulationGenerateResult)},
   [CUDA_KERNEL_TYPE_GENERATE_FINAL_IMAGE]  = {.name = "generate_final_image", .param_size = sizeof(KernelArgsGenerateFinalImage)},
   [CUDA_KERNEL_TYPE_CONVERT_RGBF_TO_ARGB8] = {.name = "convert_RGBF_to_ARGB8", .param_size = sizeof(KernelArgsConvertRGBFToARGB8)},
   [CUDA_KERNEL_TYPE_POST_IMAGE_DOWNSAMPLE] = {.name = "post_image_downsample", .param_size = sizeof(KernelArgsPostImageDownsample)},

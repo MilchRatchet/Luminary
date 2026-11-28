@@ -60,11 +60,11 @@ static LuminaryResult _device_post_glow_create(DevicePost* post) {
   return LUMINARY_SUCCESS;
 }
 
-static LuminaryResult _device_post_glow_apply(DevicePost* post, Device* device) {
+static LuminaryResult _device_post_glow_apply(DevicePost* post, Device* device, uint32_t undersampling) {
   __CHECK_NULL_ARGUMENT(post);
   __CHECK_NULL_ARGUMENT(device);
 
-  const uint32_t undersampling_stage = (device->undersampling_state & UNDERSAMPLING_STAGE_MASK) >> UNDERSAMPLING_STAGE_SHIFT;
+  const uint32_t undersampling_stage = (undersampling & UNDERSAMPLING_STAGE_MASK) >> UNDERSAMPLING_STAGE_SHIFT;
 
   // If we are undersampling too much we can't properly do mip-chain based glow.
   if (undersampling_stage + 1 >= post->glow_mip_count)
@@ -235,7 +235,7 @@ DEVICE_CTX_FUNC LuminaryResult device_post_update(DevicePost* post, const Camera
   return LUMINARY_SUCCESS;
 }
 
-DEVICE_CTX_FUNC LuminaryResult device_post_apply(DevicePost* post, Device* device) {
+DEVICE_CTX_FUNC LuminaryResult device_post_apply(DevicePost* post, Device* device, uint32_t undersampling) {
   __CHECK_NULL_ARGUMENT(post);
   __CHECK_NULL_ARGUMENT(device);
 
@@ -255,7 +255,7 @@ DEVICE_CTX_FUNC LuminaryResult device_post_apply(DevicePost* post, Device* devic
     return LUMINARY_SUCCESS;
 
   if (post->glow_active) {
-    __FAILURE_HANDLE(_device_post_glow_apply(post, device));
+    __FAILURE_HANDLE(_device_post_glow_apply(post, device, undersampling));
   }
 
   return LUMINARY_SUCCESS;

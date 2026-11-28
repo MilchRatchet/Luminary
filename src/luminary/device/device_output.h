@@ -7,7 +7,6 @@
 #include "vault_object.h"
 
 struct Device typedef Device;
-struct DeviceRenderer typedef DeviceRenderer;
 
 #define DEVICE_OUTPUT_BUFFER_COUNT 128
 #define DEVICE_OUTPUT_CALLBACK_COUNT 128
@@ -19,6 +18,12 @@ struct DeviceOutputRequest {
   VaultObject* buffer_object;
   OutputRequestProperties props;
 } typedef DeviceOutputRequest;
+
+struct DeviceOutputFrame {
+  uint32_t render_event_id;
+  uint32_t sample_count;
+  uint32_t undersampling;
+} typedef DeviceOutputFrame;
 
 struct DeviceOutput {
   bool recurring_outputs_enabled;
@@ -38,19 +43,18 @@ struct DeviceOutput {
   uint64_t next_output_request_id;
   ARRAY DeviceOutputRequest* output_requests;
   LuminaryTonemapParams tonemap_params;
-  bool recurring_output_is_dirty;
 } typedef DeviceOutput;
 
 DEVICE_CTX_FUNC LuminaryResult device_output_create(DeviceOutput** output);
 LuminaryResult device_output_get_recurring_enabled(DeviceOutput* output, bool* recurring_enabled);
-LuminaryResult device_output_set_output_dirty(DeviceOutput* output);
 DEVICE_CTX_FUNC LuminaryResult device_output_set_properties(DeviceOutput* output, LuminaryOutputProperties properties);
 DEVICE_CTX_FUNC LuminaryResult device_output_set_camera_params(DeviceOutput* output, const Camera* camera);
 DEVICE_CTX_FUNC LuminaryResult device_output_add_request(DeviceOutput* output, OutputRequestProperties props);
 DEVICE_CTX_FUNC LuminaryResult device_output_retire_request(DeviceOutput* output, uint64_t request_id);
 DEVICE_CTX_FUNC LuminaryResult device_output_register_callback(DeviceOutput* output, CUhostFn callback_func, DeviceCommonCallbackData data);
-LuminaryResult device_output_will_output(DeviceOutput* output, DeviceRenderer* renderer, bool* does_output);
-DEVICE_CTX_FUNC LuminaryResult device_output_generate_output(DeviceOutput* output, Device* device, uint32_t render_event_id);
+LuminaryResult device_output_will_output(DeviceOutput* output, uint32_t sample_count, bool* does_output);
+DEVICE_CTX_FUNC LuminaryResult
+  device_output_generate_output(DeviceOutput* output, Device* device, DeviceOutputFrame frame, bool recurring_only);
 DEVICE_CTX_FUNC LuminaryResult device_output_wait_for_completion(DeviceOutput* output, CUstream stream);
 DEVICE_CTX_FUNC LuminaryResult device_output_destroy(DeviceOutput** output);
 

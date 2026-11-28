@@ -130,7 +130,7 @@ LuminaryResult device_result_interface_queue_result(DeviceResultInterface* inter
   __FAILURE_HANDLE(device_get_recommended_sample_queue_counts(device, &recommended_sample_count));
 
   uint32_t aggregate_sample_count;
-  __FAILURE_HANDLE(device_renderer_get_total_executed_samples(device->renderer, &aggregate_sample_count));
+  __FAILURE_HANDLE(device_renderer_get_total_executed_samples(device->context->renderer, &aggregate_sample_count));
 
   if (aggregate_sample_count < recommended_sample_count)
     return LUMINARY_SUCCESS;
@@ -184,7 +184,7 @@ LuminaryResult device_result_interface_queue_result(DeviceResultInterface* inter
 
   CUDA_FAILURE_HANDLE(cuEventRecord(entry->available_event, device->stream_main));
 
-  __FAILURE_HANDLE_CRITICAL(device_renderer_externalize_samples(device->renderer, entry->num_stage_executions));
+  __FAILURE_HANDLE_CRITICAL(device_renderer_externalize_samples(device->context->renderer, entry->num_stage_executions));
 
   DeviceResultMap map;
   map.allocation_id = selected_result;
@@ -310,7 +310,7 @@ LuminaryResult device_result_interface_gather_results(DeviceResultInterface* int
 
     CUDA_FAILURE_HANDLE(cuEventRecord(interface->allocated_events[entry->consumer_event_id].event, device->stream_main));
 
-    __FAILURE_HANDLE(device_renderer_register_external_samples(device->renderer, entry->num_stage_executions));
+    __FAILURE_HANDLE(device_renderer_register_external_samples(device->context->renderer, entry->num_stage_executions));
 
     entry->queued = false;
   }

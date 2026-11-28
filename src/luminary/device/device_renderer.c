@@ -3,33 +3,9 @@
 #include "device.h"
 #include "device_adaptive_sampler.h"
 #include "internal_error.h"
+#include "kernel_args.h"
 
-enum DeviceRendererCommandType {
-  DEVICE_RENDERER_COMMAND_START,
-  DEVICE_RENDERER_COMMAND_CONTINUE,
-  DEVICE_RENDERER_COMMAND_ABORT_RENDER,
-  DEVICE_RENDERER_COMMAND_SHUTDOWN
-} typedef DeviceRendererCommandType;
-
-struct DeviceRendererCommand {
-  DeviceRendererCommandType type;
-  DeviceRendererQueueArgs args;
-} typedef DeviceRendererCommand;
-
-enum DeviceRendererReplyType {
-  DEVICE_RENDERER_REPLY_SUBMITTED,
-  DEVICE_RENDERER_REPLY_ABORT_SUBMITTED,
-  DEVICE_RENDERER_REPLY_HAS_SHUT_DOWN
-} typedef DeviceRendererReplyType;
-
-struct DeviceRendererReply {
-  DeviceRendererReplyType type;
-  LuminaryResult result;
-} typedef DeviceRendererReply;
-
-static LuminaryResult _device_renderer_thread_main(void* args);
-
-LuminaryResult device_renderer_create(DeviceRenderer** renderer, Device* device, uint64_t host_id) {
+static LuminaryResult _device_renderer_create(DeviceRenderer** renderer, Device* device) {
   __CHECK_NULL_ARGUMENT(renderer);
   __CHECK_NULL_ARGUMENT(device);
 
@@ -49,12 +25,7 @@ LuminaryResult device_renderer_create(DeviceRenderer** renderer, Device* device,
     __FAILURE_HANDLE(cuEventCreate(&(*renderer)->time_end[event_id], 0));
   }
 
-  (*renderer)->device  = device;
-  (*renderer)->host_id = host_id;
-  __FAILURE_HANDLE(queue_create(&(*renderer)->commands, sizeof(DeviceRendererCommand), 1));
-  __FAILURE_HANDLE(queue_create(&(*renderer)->replies, sizeof(DeviceRendererReply), 1));
-  __FAILURE_HANDLE(thread_create(&(*renderer)->thread));
-  __FAILURE_HANDLE(thread_start((*renderer)->thread, _device_renderer_thread_main, *renderer));
+  (*renderer)->device = device;
 
   return LUMINARY_SUCCESS;
 }
@@ -64,7 +35,8 @@ LuminaryResult device_renderer_handle_callback(DeviceRenderer* renderer, DeviceR
   __CHECK_NULL_ARGUMENT(data);
   __CHECK_NULL_ARGUMENT(is_valid);
 
-  *is_valid = (renderer->shutdown == false) && (renderer->device->state_abort == false) && renderer->render_id == data->render_id;
+  *is_valid =
+    (renderer->device->context->shutdown == false) && (renderer->device->state_abort == false) && renderer->render_id == data->render_id;
 
   return LUMINARY_SUCCESS;
 }
@@ -253,8 +225,7 @@ static LuminaryResult _device_renderer_queue_collect_results(DeviceRenderer* ren
   __FAILURE_HANDLE(device_memset(device->work_buffers->task_work_pending, 0, 0, sizeof(uint32_t), renderer->stream));
   __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, collect_results));
   CUDA_FAILURE_HANDLE(cuEventRecord(renderer->time_end[event_id], renderer->stream));
-  __FAILURE_HANDLE(
-    device_download(renderer->work_pending, device->work_buffers->task_work_pending, 0, sizeof(uint32_t), renderer->stream));
+  __FAILURE_HANDLE(device_download(renderer->work_pending, device->work_buffers->task_work_pending, 0, sizeof(uint32_t), renderer->stream));
   renderer->work_pending_valid = true;
 
   return LUMINARY_SUCCESS;
@@ -680,7 +651,7 @@ LuminaryResult device_renderer_get_total_executed_samples(DeviceRenderer* render
   return LUMINARY_SUCCESS;
 }
 
-static LuminaryResult _device_renderer_abort(DeviceRenderer* renderer, bool shutdown) {
+static LuminaryResult _device_renderer_abort(DeviceRenderer* renderer) {
   Device* device = renderer->device;
 
   if (device->state != DEVICE_STATE_UNAVAILABLE && device->state_abort == false) {
@@ -692,167 +663,320 @@ static LuminaryResult _device_renderer_abort(DeviceRenderer* renderer, bool shut
   CUDA_FAILURE_HANDLE(cuStreamWaitEvent(renderer->stream, renderer->abort_flag_uploaded, CU_EVENT_WAIT_DEFAULT));
   CUDA_FAILURE_HANDLE(cuEventRecord(renderer->abort_complete, renderer->stream));
 
-  if (shutdown) {
-    CUDA_FAILURE_HANDLE(cuEventSynchronize(renderer->abort_complete));
-    __FAILURE_HANDLE(device_output_wait_for_completion(device->output, device->stream_main));
-    CUDA_FAILURE_HANDLE(cuStreamSynchronize(device->stream_callbacks));
-  }
-
   renderer->status_flags = DEVICE_RENDERER_STATUS_FLAG_NONE;
 
   return LUMINARY_SUCCESS;
 }
 
-static LuminaryResult _device_renderer_execute_command(DeviceRenderer* renderer, const DeviceRendererCommand* command) {
-  Device* device = renderer->device;
+enum DeviceContextCommandType {
+  DEVICE_CONTEXT_COMMAND_START,
+  DEVICE_CONTEXT_COMMAND_CONTINUE,
+  DEVICE_CONTEXT_COMMAND_OUTPUT_SAMPLE,
+  DEVICE_CONTEXT_COMMAND_REFRESH_OUTPUT,
+  DEVICE_CONTEXT_COMMAND_ABORT_RENDER,
+  DEVICE_CONTEXT_COMMAND_SHUTDOWN
+} typedef DeviceContextCommandType;
+
+struct DeviceContextCommand {
+  DeviceContextCommandType type;
+  DeviceRendererQueueArgs args;
+  uint32_t render_event_id;
+} typedef DeviceContextCommand;
+
+struct DeviceContextReply {
+  DeviceContextCommandType type;
+  LuminaryResult result;
+} typedef DeviceContextReply;
+
+static LuminaryResult _device_context_generate_output(
+  DeviceContext* context, Device* device, DeviceOutputFrame frame, DeviceOutputPixel* snapshot, bool replay) {
+  __FAILURE_HANDLE(device_output_wait_for_completion(context->output, device->stream_main));
+  __FAILURE_HANDLE(device_constant_memory_manager_ensure_synced(device->constant_memory, device, device->stream_main));
+
+  const CUDAKernelType type                 = (frame.undersampling & UNDERSAMPLING_STAGE_MASK) != 0
+                                                ? CUDA_KERNEL_TYPE_ACCUMULATION_GENERATE_RESULT_UNDERSAMPLING
+                                                : CUDA_KERNEL_TYPE_ACCUMULATION_GENERATE_RESULT;
+  KernelArgsAccumulationGenerateResult args = {.snapshot = snapshot, .undersampling = frame.undersampling, .replay = replay};
+  __FAILURE_HANDLE(kernel_execute_with_args(device->cuda_kernels[type], &args, device->stream_main));
+  __FAILURE_HANDLE(device_post_apply(context->post, device, frame.undersampling));
+  __FAILURE_HANDLE(device_output_generate_output(context->output, device, frame, replay));
+
+  return LUMINARY_SUCCESS;
+}
+
+static LuminaryResult _device_context_output_sample(DeviceContext* context, Device* device, uint32_t render_event_id) {
+  DeviceOutputFrame frame = {.render_event_id = render_event_id, .undersampling = device->undersampling_state};
+  __FAILURE_HANDLE(device_renderer_get_total_executed_samples(context->renderer, &frame.sample_count));
+
+  bool does_output;
+  __FAILURE_HANDLE(device_output_will_output(context->output, frame.sample_count, &does_output));
+
+  if (does_output == false)
+    return LUMINARY_SUCCESS;
+
+  DeviceOutputPixel* snapshot = NULL;
+  if (context->output->recurring_outputs_enabled) {
+    const uint32_t stage = (frame.undersampling & UNDERSAMPLING_STAGE_MASK) >> UNDERSAMPLING_STAGE_SHIFT;
+    uint32_t width, height;
+    if (stage == 0) {
+      __FAILURE_HANDLE(device_get_internal_render_resolution(device, &width, &height));
+    }
+    else {
+      __FAILURE_HANDLE(device_get_internal_resolution(device, &width, &height));
+      const uint32_t scale = 1u << stage;
+      width                = (width + scale - 1) >> stage;
+      height               = (height + scale - 1) >> stage;
+    }
+
+    const size_t size = (size_t) width * height * sizeof(DeviceOutputPixel);
+
+    if (size > context->output_snapshot_size) {
+      if (context->output_snapshot)
+        __FAILURE_HANDLE(device_free(&context->output_snapshot));
+
+      __FAILURE_HANDLE(device_malloc(&context->output_snapshot, size));
+      context->output_snapshot_size = size;
+    }
+
+    snapshot = DEVICE_PTR(context->output_snapshot);
+  }
+
+  __FAILURE_HANDLE(_device_context_generate_output(context, device, frame, snapshot, false));
+  context->last_output_frame       = frame;
+  context->last_output_frame_valid = snapshot != NULL;
+
+  return LUMINARY_SUCCESS;
+}
+
+static LuminaryResult _device_context_refresh_output(DeviceContext* context, Device* device) {
+  if (context->last_output_frame_valid == false || device->state_abort || context->output->recurring_outputs_enabled == false)
+    return LUMINARY_SUCCESS;
+
+  DeviceRenderer* renderer = context->renderer;
+  CUDA_FAILURE_HANDLE(cuEventRecord(renderer->renderer_ready, renderer->stream));
+  CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_main, renderer->renderer_ready, CU_EVENT_WAIT_DEFAULT));
+
+  __FAILURE_HANDLE(
+    _device_context_generate_output(context, device, context->last_output_frame, DEVICE_PTR(context->output_snapshot), true));
+
+  CUDA_FAILURE_HANDLE(cuEventRecord(renderer->manager_ready, device->stream_main));
+  CUDA_FAILURE_HANDLE(cuStreamWaitEvent(renderer->stream, renderer->manager_ready, CU_EVENT_WAIT_DEFAULT));
+
+  return LUMINARY_SUCCESS;
+}
+
+static LuminaryResult _device_context_execute_command(DeviceContext* context, const DeviceContextCommand* command) {
+  DeviceRenderer* renderer = context->renderer;
+  Device* device           = renderer->device;
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
 
   LuminaryResult result = LUMINARY_SUCCESS;
   switch (command->type) {
-    case DEVICE_RENDERER_COMMAND_START:
-      result = _device_renderer_init_new_render(renderer, &command->args);
+    case DEVICE_CONTEXT_COMMAND_START:
+      context->last_output_frame_valid = false;
+      result                           = _device_renderer_init_new_render(renderer, &command->args);
       if (result == LUMINARY_SUCCESS)
         result = _device_renderer_continue(renderer, device);
       break;
-    case DEVICE_RENDERER_COMMAND_CONTINUE:
+    case DEVICE_CONTEXT_COMMAND_CONTINUE:
       result = _device_renderer_continue(renderer, device);
       break;
-    case DEVICE_RENDERER_COMMAND_ABORT_RENDER:
-    case DEVICE_RENDERER_COMMAND_SHUTDOWN:
-      result = _device_renderer_abort(renderer, command->type == DEVICE_RENDERER_COMMAND_SHUTDOWN);
+    case DEVICE_CONTEXT_COMMAND_OUTPUT_SAMPLE:
+      result = _device_context_output_sample(context, device, command->render_event_id);
+      break;
+    case DEVICE_CONTEXT_COMMAND_REFRESH_OUTPUT:
+      result = _device_context_refresh_output(context, device);
+      break;
+    case DEVICE_CONTEXT_COMMAND_ABORT_RENDER:
+    case DEVICE_CONTEXT_COMMAND_SHUTDOWN:
+      context->last_output_frame_valid = false;
+      result                           = _device_renderer_abort(renderer);
+      if (result == LUMINARY_SUCCESS && command->type == DEVICE_CONTEXT_COMMAND_SHUTDOWN) {
+        CUDA_FAILURE_HANDLE(cuEventSynchronize(renderer->abort_complete));
+        result = device_output_wait_for_completion(context->output, device->stream_main);
+        CUDA_FAILURE_HANDLE(cuStreamSynchronize(device->stream_callbacks));
+      }
       break;
   }
 
-  CUcontext context;
-  CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&context));
+  CUcontext cuda_context;
+  CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&cuda_context));
 
   return result;
 }
 
-static LuminaryResult _device_renderer_process_commands(DeviceRenderer* renderer) {
+static LuminaryResult _device_context_process_commands(DeviceContext* context) {
   for (;;) {
-    DeviceRendererCommand command;
+    DeviceContextCommand command;
     bool received;
-    __FAILURE_HANDLE(queue_pop_blocking(renderer->commands, &command, &received));
+    __FAILURE_HANDLE(queue_pop_blocking(context->commands, &command, &received));
     if (received == false)
       return LUMINARY_SUCCESS;
 
-    DeviceRendererReply reply;
-    reply.type = DEVICE_RENDERER_REPLY_SUBMITTED;
-    if (command.type == DEVICE_RENDERER_COMMAND_ABORT_RENDER)
-      reply.type = DEVICE_RENDERER_REPLY_ABORT_SUBMITTED;
-    if (command.type == DEVICE_RENDERER_COMMAND_SHUTDOWN)
-      reply.type = DEVICE_RENDERER_REPLY_HAS_SHUT_DOWN;
+    DeviceContextReply reply;
+    reply.type   = command.type;
+    reply.result = _device_context_execute_command(context, &command);
+    __FAILURE_HANDLE(queue_push(context->replies, &reply));
 
-    reply.result = _device_renderer_execute_command(renderer, &command);
-    __FAILURE_HANDLE(queue_push(renderer->replies, &reply));
-
-    if (command.type == DEVICE_RENDERER_COMMAND_SHUTDOWN)
+    if (command.type == DEVICE_CONTEXT_COMMAND_SHUTDOWN)
       return LUMINARY_SUCCESS;
   }
 }
 
-static LuminaryResult _device_renderer_thread_main(void* args) {
-  DeviceRenderer* renderer = args;
-  error_registry_make_host_current(renderer->host_id);
+static LuminaryResult _device_context_thread_main(void* args) {
+  DeviceContext* context = args;
+  error_registry_make_host_current(context->host_id);
 
-  const LuminaryResult result       = _device_renderer_process_commands(renderer);
-  const LuminaryResult close_result = queue_set_is_blocking(renderer->replies, false);
+  const LuminaryResult result       = _device_context_process_commands(context);
+  const LuminaryResult close_result = queue_set_is_blocking(context->replies, false);
 
   return (result == LUMINARY_SUCCESS) ? close_result : result;
 }
 
-static LuminaryResult _device_renderer_wait_for_reply(DeviceRenderer* renderer, DeviceRendererReplyType expected) {
-  DeviceRendererReply reply;
+LuminaryResult device_context_create(DeviceContext** context, Device* device, uint64_t host_id) {
+  __CHECK_NULL_ARGUMENT(context);
+  __CHECK_NULL_ARGUMENT(device);
+
+  __FAILURE_HANDLE(host_malloc(context, sizeof(DeviceContext)));
+  memset(*context, 0, sizeof(DeviceContext));
+
+  (*context)->host_id = host_id;
+  __FAILURE_HANDLE(_device_renderer_create(&(*context)->renderer, device));
+  __FAILURE_HANDLE(device_output_create(&(*context)->output));
+  __FAILURE_HANDLE(device_post_create(&(*context)->post));
+  __FAILURE_HANDLE(queue_create(&(*context)->commands, sizeof(DeviceContextCommand), 1));
+  __FAILURE_HANDLE(queue_create(&(*context)->replies, sizeof(DeviceContextReply), 1));
+  __FAILURE_HANDLE(thread_create(&(*context)->thread));
+  __FAILURE_HANDLE(thread_start((*context)->thread, _device_context_thread_main, *context));
+
+  return LUMINARY_SUCCESS;
+}
+
+static LuminaryResult _device_context_wait_for_reply(DeviceContext* context, DeviceContextCommandType expected) {
+  DeviceContextReply reply;
   bool received;
-  __FAILURE_HANDLE(queue_pop_blocking(renderer->replies, &reply, &received));
+  __FAILURE_HANDLE(queue_pop_blocking(context->replies, &reply, &received));
 
   if (received == false || reply.type != expected) {
-    __RETURN_ERROR(LUMINARY_ERROR_API_EXCEPTION, "Unexpected device renderer reply.");
+    __RETURN_ERROR(LUMINARY_ERROR_API_EXCEPTION, "Unexpected device context reply.");
   }
 
   return reply.result;
 }
 
-LuminaryResult device_renderer_start(DeviceRenderer* renderer, const DeviceRendererQueueArgs* args) {
-  __CHECK_NULL_ARGUMENT(renderer);
+LuminaryResult device_context_start(DeviceContext* context, const DeviceRendererQueueArgs* args) {
+  __CHECK_NULL_ARGUMENT(context);
   __CHECK_NULL_ARGUMENT(args);
 
-  if (renderer->shutdown)
+  if (context->shutdown)
     return LUMINARY_SUCCESS;
 
-  DeviceRendererCommand command = {.type = DEVICE_RENDERER_COMMAND_START, .args = *args};
-  __FAILURE_HANDLE(queue_push(renderer->commands, &command));
+  DeviceContextCommand command = {.type = DEVICE_CONTEXT_COMMAND_START, .args = *args};
+  __FAILURE_HANDLE(queue_push(context->commands, &command));
 
-  return _device_renderer_wait_for_reply(renderer, DEVICE_RENDERER_REPLY_SUBMITTED);
+  return _device_context_wait_for_reply(context, command.type);
 }
 
-LuminaryResult device_renderer_continue(DeviceRenderer* renderer) {
-  __CHECK_NULL_ARGUMENT(renderer);
+LuminaryResult device_context_continue(DeviceContext* context) {
+  __CHECK_NULL_ARGUMENT(context);
 
-  if (renderer->shutdown)
+  if (context->shutdown)
     return LUMINARY_SUCCESS;
 
-  DeviceRendererCommand command = {.type = DEVICE_RENDERER_COMMAND_CONTINUE};
-  __FAILURE_HANDLE(queue_push(renderer->commands, &command));
+  DeviceContextCommand command = {.type = DEVICE_CONTEXT_COMMAND_CONTINUE};
+  __FAILURE_HANDLE(queue_push(context->commands, &command));
 
-  return _device_renderer_wait_for_reply(renderer, DEVICE_RENDERER_REPLY_SUBMITTED);
+  return _device_context_wait_for_reply(context, command.type);
 }
 
-LuminaryResult device_renderer_request_abort(DeviceRenderer* renderer) {
-  __CHECK_NULL_ARGUMENT(renderer);
+LuminaryResult device_context_output_sample(DeviceContext* context, uint32_t render_event_id) {
+  __CHECK_NULL_ARGUMENT(context);
 
-  if (renderer->shutdown)
+  if (context->shutdown)
     return LUMINARY_SUCCESS;
 
-  DeviceRendererCommand command = {.type = DEVICE_RENDERER_COMMAND_ABORT_RENDER};
+  DeviceContextCommand command = {.type = DEVICE_CONTEXT_COMMAND_OUTPUT_SAMPLE, .render_event_id = render_event_id};
+  __FAILURE_HANDLE(queue_push(context->commands, &command));
 
-  return queue_push(renderer->commands, &command);
+  return _device_context_wait_for_reply(context, command.type);
 }
 
-LuminaryResult device_renderer_wait_for_abort_submission(DeviceRenderer* renderer) {
-  __CHECK_NULL_ARGUMENT(renderer);
+LuminaryResult device_context_refresh_output(DeviceContext* context) {
+  __CHECK_NULL_ARGUMENT(context);
 
-  if (renderer->shutdown)
+  if (context->shutdown)
     return LUMINARY_SUCCESS;
 
-  __FAILURE_HANDLE(_device_renderer_wait_for_reply(renderer, DEVICE_RENDERER_REPLY_ABORT_SUBMITTED));
+  DeviceContextCommand command = {.type = DEVICE_CONTEXT_COMMAND_REFRESH_OUTPUT};
+  __FAILURE_HANDLE(queue_push(context->commands, &command));
 
-  Device* device = renderer->device;
-  CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
-  CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_main, renderer->abort_complete, CU_EVENT_WAIT_DEFAULT));
-  __FAILURE_HANDLE(device_output_wait_for_completion(device->output, device->stream_main));
+  return _device_context_wait_for_reply(context, command.type);
+}
 
-  CUcontext context;
-  CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&context));
+LuminaryResult device_context_set_output_properties(DeviceContext* context, LuminaryOutputProperties properties) {
+  __CHECK_NULL_ARGUMENT(context);
+
+  __FAILURE_HANDLE(device_output_set_properties(context->output, properties));
+
+  if (properties.enabled == false && context->output_snapshot) {
+    __FAILURE_HANDLE(device_free(&context->output_snapshot));
+    context->output_snapshot_size    = 0;
+    context->last_output_frame_valid = false;
+  }
 
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult device_renderer_shutdown(DeviceRenderer* renderer) {
-  __CHECK_NULL_ARGUMENT(renderer);
+LuminaryResult device_context_request_abort(DeviceContext* context) {
+  __CHECK_NULL_ARGUMENT(context);
 
-  if (renderer->shutdown)
+  if (context->shutdown)
     return LUMINARY_SUCCESS;
 
-  DeviceRendererCommand command = {.type = DEVICE_RENDERER_COMMAND_SHUTDOWN};
-  __FAILURE_HANDLE(queue_push(renderer->commands, &command));
-  const LuminaryResult result = _device_renderer_wait_for_reply(renderer, DEVICE_RENDERER_REPLY_HAS_SHUT_DOWN);
-  __FAILURE_HANDLE(thread_join(renderer->thread));
-  renderer->shutdown = true;
-  __FAILURE_HANDLE(thread_get_last_result(renderer->thread));
+  DeviceContextCommand command = {.type = DEVICE_CONTEXT_COMMAND_ABORT_RENDER};
+
+  return queue_push(context->commands, &command);
+}
+
+LuminaryResult device_context_wait_for_abort_submission(DeviceContext* context) {
+  __CHECK_NULL_ARGUMENT(context);
+
+  if (context->shutdown)
+    return LUMINARY_SUCCESS;
+
+  __FAILURE_HANDLE(_device_context_wait_for_reply(context, DEVICE_CONTEXT_COMMAND_ABORT_RENDER));
+
+  DeviceRenderer* renderer = context->renderer;
+  Device* device           = renderer->device;
+  CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
+  CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_main, renderer->abort_complete, CU_EVENT_WAIT_DEFAULT));
+  __FAILURE_HANDLE(device_output_wait_for_completion(context->output, device->stream_main));
+
+  CUcontext cuda_context;
+  CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&cuda_context));
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult device_context_shutdown(DeviceContext* context) {
+  __CHECK_NULL_ARGUMENT(context);
+
+  if (context->shutdown)
+    return LUMINARY_SUCCESS;
+
+  DeviceContextCommand command = {.type = DEVICE_CONTEXT_COMMAND_SHUTDOWN};
+  __FAILURE_HANDLE(queue_push(context->commands, &command));
+  const LuminaryResult result = _device_context_wait_for_reply(context, command.type);
+  __FAILURE_HANDLE(thread_join(context->thread));
+  context->shutdown = true;
+  __FAILURE_HANDLE(thread_get_last_result(context->thread));
 
   return result;
 }
 
-LuminaryResult device_renderer_destroy(DeviceRenderer** renderer) {
+static LuminaryResult _device_renderer_destroy(DeviceRenderer** renderer) {
   __CHECK_NULL_ARGUMENT(renderer);
   __CHECK_NULL_ARGUMENT(*renderer);
-
-  __FAILURE_HANDLE(device_renderer_shutdown(*renderer));
-  __FAILURE_HANDLE(thread_destroy(&(*renderer)->thread));
-  __FAILURE_HANDLE(queue_destroy(&(*renderer)->commands));
-  __FAILURE_HANDLE(queue_destroy(&(*renderer)->replies));
 
   CUDA_FAILURE_HANDLE(cuStreamDestroy((*renderer)->stream));
   CUDA_FAILURE_HANDLE(cuEventDestroy((*renderer)->manager_ready));
@@ -881,6 +1005,25 @@ LuminaryResult device_renderer_destroy(DeviceRenderer** renderer) {
   }
 
   __FAILURE_HANDLE(host_free(renderer));
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult device_context_destroy(DeviceContext** context) {
+  __CHECK_NULL_ARGUMENT(context);
+  __CHECK_NULL_ARGUMENT(*context);
+
+  __FAILURE_HANDLE(device_context_shutdown(*context));
+  __FAILURE_HANDLE(thread_destroy(&(*context)->thread));
+  __FAILURE_HANDLE(queue_destroy(&(*context)->commands));
+  __FAILURE_HANDLE(queue_destroy(&(*context)->replies));
+  if ((*context)->output_snapshot)
+    __FAILURE_HANDLE(device_free(&(*context)->output_snapshot));
+
+  __FAILURE_HANDLE(device_output_destroy(&(*context)->output));
+  __FAILURE_HANDLE(device_post_destroy(&(*context)->post));
+  __FAILURE_HANDLE(_device_renderer_destroy(&(*context)->renderer));
+  __FAILURE_HANDLE(host_free(context));
 
   return LUMINARY_SUCCESS;
 }

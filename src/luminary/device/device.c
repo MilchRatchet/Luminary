@@ -488,9 +488,7 @@ LuminaryResult device_create(Device** _device, uint32_t index, uint64_t host_id)
 
   __FAILURE_HANDLE(device_embedded_data_create(&device->embedded_data));
   __FAILURE_HANDLE(device_work_buffers_create(&device->work_buffers));
-  __FAILURE_HANDLE(device_renderer_create(&device->renderer, device, host_id));
-  __FAILURE_HANDLE(device_output_create(&device->output));
-  __FAILURE_HANDLE(device_post_create(&device->post));
+  __FAILURE_HANDLE(device_context_create(&device->context, device, host_id));
   __FAILURE_HANDLE(device_abort_create(&device->abort));
 
   ////////////////////////////////////////////////////////////////////
@@ -723,7 +721,7 @@ LuminaryResult device_update_dynamic_const_mem(
 
   // Keep host shadow copy of state synchronized so subsequent constant memory syncs never overwrite dynamic state with stale data.
   device->constant_memory->data.state.undersampling     = (uint8_t) device->undersampling_state;
-  device->constant_memory->data.state.max_depth         = (uint8_t) device->renderer->args.max_depth;
+  device->constant_memory->data.state.max_depth         = (uint8_t) device->context->renderer->args.max_depth;
   device->constant_memory->data.state.sample_allocation = sample_allocation;
   memcpy(
     device->constant_memory->data.state.adaptive_sampling_accumulated_stages, num_stage_executions,
@@ -734,11 +732,12 @@ LuminaryResult device_update_dynamic_const_mem(
   // have completed. If the abort flag would use a memset, then that one would stall until all kernels have completed. Hence
   // it is mandatory that the renderer NEVER queues any host to device memcpys.
 
-  const CUstream stream = device->renderer->stream;
+  const CUstream stream = device->context->renderer->stream;
   CUDA_FAILURE_HANDLE(cuMemsetD8Async(
     device->cuda_device_const_memory + offsetof(DeviceConstantMemory, state.undersampling), device->undersampling_state, 1, stream));
   CUDA_FAILURE_HANDLE(cuMemsetD8Async(
-    device->cuda_device_const_memory + offsetof(DeviceConstantMemory, state.max_depth), device->renderer->args.max_depth, 1, stream));
+    device->cuda_device_const_memory + offsetof(DeviceConstantMemory, state.max_depth), device->context->renderer->args.max_depth, 1,
+    stream));
 
   const CUdeviceptr stage_sample_offsets_ptr =
     device->cuda_device_const_memory + offsetof(DeviceConstantMemory, state.sample_allocation.stage_sample_offsets);
@@ -780,7 +779,7 @@ LuminaryResult device_allocate_work_buffers(Device* device) {
   __FAILURE_HANDLE(device_get_internal_resolution(device, &width, &height));
 
   __FAILURE_HANDLE(_device_allocate_work_buffers(device));
-  __FAILURE_HANDLE(device_post_allocate(device->post, width, height));
+  __FAILURE_HANDLE(device_post_allocate(device->context->post, width, height));
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 
@@ -1199,7 +1198,7 @@ LuminaryResult device_update_post(Device* device, const Camera* camera) {
 
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
 
-  __FAILURE_HANDLE(device_post_update(device->post, camera));
+  __FAILURE_HANDLE(device_post_update(device->context->post, camera));
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 
@@ -1212,7 +1211,7 @@ LuminaryResult device_setup_undersampling(Device* device, const RendererSettings
   DEVICE_ASSERT_AVAILABLE
 
   bool recurring_enabled;
-  __FAILURE_HANDLE(device_output_get_recurring_enabled(device->output, &recurring_enabled));
+  __FAILURE_HANDLE(device_output_get_recurring_enabled(device->context->output, &recurring_enabled));
 
   uint32_t undersampling;
   if (settings->region_width >= 1.0f && settings->region_height >= 1.0f) {
@@ -1316,9 +1315,9 @@ LuminaryResult device_register_callbacks(Device* device, DeviceRegisterCallbackF
 
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
 
-  __FAILURE_HANDLE(device_output_register_callback(device->output, funcs.output_callback_func, callback_data));
+  __FAILURE_HANDLE(device_output_register_callback(device->context->output, funcs.output_callback_func, callback_data));
   __FAILURE_HANDLE(device_renderer_register_callback(
-    device->renderer, funcs.render_continue_callback_func, funcs.render_finished_callback_func, callback_data));
+    device->context->renderer, funcs.render_continue_callback_func, funcs.render_finished_callback_func, callback_data));
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 
@@ -1330,9 +1329,7 @@ LuminaryResult device_set_output_dirty(Device* device) {
 
   DEVICE_ASSERT_AVAILABLE
 
-  __FAILURE_HANDLE(device_output_set_output_dirty(device->output));
-
-  return LUMINARY_SUCCESS;
+  return device_context_refresh_output(device->context);
 }
 
 LuminaryResult device_update_output_properties(Device* device, LuminaryOutputProperties properties) {
@@ -1342,7 +1339,7 @@ LuminaryResult device_update_output_properties(Device* device, LuminaryOutputPro
 
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
 
-  __FAILURE_HANDLE(device_output_set_properties(device->output, properties));
+  __FAILURE_HANDLE(device_context_set_output_properties(device->context, properties));
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 
@@ -1356,7 +1353,7 @@ LuminaryResult device_update_output_camera_params(Device* device, const Camera* 
 
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
 
-  __FAILURE_HANDLE(device_output_set_camera_params(device->output, camera));
+  __FAILURE_HANDLE(device_output_set_camera_params(device->context->output, camera));
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 
@@ -1370,7 +1367,7 @@ LuminaryResult device_add_output_request(Device* device, OutputRequestProperties
 
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
 
-  __FAILURE_HANDLE(device_output_add_request(device->output, properties));
+  __FAILURE_HANDLE(device_output_add_request(device->context->output, properties));
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 
@@ -1383,7 +1380,7 @@ LuminaryResult device_retire_output_request(Device* device, uint64_t request_id)
   DEVICE_ASSERT_AVAILABLE
 
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
-  __FAILURE_HANDLE(device_output_retire_request(device->output, request_id));
+  __FAILURE_HANDLE(device_output_retire_request(device->context->output, request_id));
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 
   return LUMINARY_SUCCESS;
@@ -1404,7 +1401,7 @@ LuminaryResult device_start_render(Device* device, DeviceRendererQueueArgs* args
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 
-  return device_renderer_start(device->renderer, args);
+  return device_context_start(device->context, args);
 }
 
 LuminaryResult device_validate_render_callback(Device* device, DeviceRenderCallbackData* callback_data, bool* is_valid) {
@@ -1419,7 +1416,7 @@ LuminaryResult device_validate_render_callback(Device* device, DeviceRenderCallb
     return LUMINARY_SUCCESS;
 
   bool continuation_is_valid;
-  __FAILURE_HANDLE(device_renderer_handle_callback(device->renderer, callback_data, &continuation_is_valid));
+  __FAILURE_HANDLE(device_renderer_handle_callback(device->context->renderer, callback_data, &continuation_is_valid));
 
   if (!continuation_is_valid)
     return LUMINARY_SUCCESS;
@@ -1436,7 +1433,7 @@ LuminaryResult device_finish_render_iteration(Device* device, AdaptiveSampler* s
   DEVICE_ASSERT_AVAILABLE
 
   uint32_t renderer_status;
-  __FAILURE_HANDLE(device_renderer_get_status(device->renderer, &renderer_status));
+  __FAILURE_HANDLE(device_renderer_get_status(device->context->renderer, &renderer_status));
 
   // We can only finish the render iteration if we are next up starting a new sample.
   if ((renderer_status & DEVICE_RENDERER_STATUS_FLAG_FINISHED) == 0)
@@ -1457,36 +1454,17 @@ LuminaryResult device_finish_render_iteration(Device* device, AdaptiveSampler* s
   uint32_t new_undersampling_state;
   __FAILURE_HANDLE(_device_update_get_next_undersampling_state(device, &new_undersampling_state));
 
-  __FAILURE_HANDLE(device_renderer_finish_iteration(device->renderer, new_undersampling_state != 0));
+  __FAILURE_HANDLE(device_renderer_finish_iteration(device->context->renderer, new_undersampling_state != 0));
 
   if (device->is_main_device) {
-    bool does_output;
-    __FAILURE_HANDLE(device_output_will_output(device->output, device->renderer, &does_output));
-
-    if (does_output) {
-      __FAILURE_HANDLE(device_output_wait_for_completion(device->output, device->stream_main));
-
-      // The output settings could have changed since the the last rendered sample, make sure we use the current settings.
-      __FAILURE_HANDLE(device_constant_memory_manager_ensure_synced(device->constant_memory, device, device->stream_main));
-
-      if ((device->undersampling_state & UNDERSAMPLING_STAGE_MASK) != 0) {
-        __FAILURE_HANDLE(
-          kernel_execute(device->cuda_kernels[CUDA_KERNEL_TYPE_ACCUMULATION_GENERATE_RESULT_UNDERSAMPLING], device->stream_main));
-      }
-      else {
-        __FAILURE_HANDLE(kernel_execute(device->cuda_kernels[CUDA_KERNEL_TYPE_ACCUMULATION_GENERATE_RESULT], device->stream_main));
-      }
-
-      __FAILURE_HANDLE(device_post_apply(device->post, device));
-      __FAILURE_HANDLE(device_output_generate_output(device->output, device, callback_data->render_event_id));
-    }
+    __FAILURE_HANDLE(device_context_output_sample(device->context, callback_data->render_event_id));
   }
 
-  __FAILURE_HANDLE(device_renderer_allocate_sample(device->renderer, sampler));
+  __FAILURE_HANDLE(device_renderer_allocate_sample(device->context->renderer, sampler));
 
   bool buffers_have_changed;
   __FAILURE_HANDLE(
-    device_adaptive_sampler_ensure_stage(device->adaptive_sampler, device, device->renderer, sampler, &buffers_have_changed));
+    device_adaptive_sampler_ensure_stage(device->adaptive_sampler, device, device->context->renderer, sampler, &buffers_have_changed));
 
   if (buffers_have_changed) {
     CUdeviceptr adaptive_sampling_subtile_block_index_ptr = DEVICE_CUPTR(device->adaptive_sampler->subtile_last_blocks);
@@ -1505,7 +1483,7 @@ LuminaryResult device_continue_render(Device* device) {
 
   DEVICE_ASSERT_AVAILABLE
 
-  return device_renderer_continue(device->renderer);
+  return device_context_continue(device->context);
 }
 
 LuminaryResult device_update_render_time(Device* device, DeviceRenderCallbackData* callback_data) {
@@ -1516,7 +1494,7 @@ LuminaryResult device_update_render_time(Device* device, DeviceRenderCallbackDat
 
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
 
-  __FAILURE_HANDLE(device_renderer_update_render_time(device->renderer, callback_data->render_event_id));
+  __FAILURE_HANDLE(device_renderer_update_render_time(device->context->renderer, callback_data->render_event_id));
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 
@@ -1545,7 +1523,7 @@ LuminaryResult device_handle_result_sharing(Device* device, DeviceResultInterfac
   DEVICE_ASSERT_AVAILABLE
 
   uint32_t renderer_status;
-  __FAILURE_HANDLE(device_renderer_get_status(device->renderer, &renderer_status));
+  __FAILURE_HANDLE(device_renderer_get_status(device->context->renderer, &renderer_status));
 
   // Only gather results between samples.
   if ((renderer_status & DEVICE_RENDERER_STATUS_FLAG_IN_PROGRESS) != 0)
@@ -1570,7 +1548,7 @@ LuminaryResult device_get_recommended_sample_queue_counts(Device* device, uint32
   __CHECK_NULL_ARGUMENT(recommended_count);
 
   uint32_t tile_count;
-  __FAILURE_HANDLE(device_renderer_get_tile_count(device->renderer, device, 0, &tile_count));
+  __FAILURE_HANDLE(device_renderer_get_tile_count(device->context->renderer, device, 0, &tile_count));
 
   *recommended_count = (512 + tile_count - 1) / tile_count;
 
@@ -1599,7 +1577,7 @@ LuminaryResult device_query_gbuffer_meta(Device* device) {
   DEVICE_ASSERT_AVAILABLE
 
   bool recurring_outputs_enabled;
-  __FAILURE_HANDLE(device_output_get_recurring_enabled(device->output, &recurring_outputs_enabled));
+  __FAILURE_HANDLE(device_output_get_recurring_enabled(device->context->output, &recurring_outputs_enabled));
 
   // GBuffer meta data is only available for recurring outputs (i.e. interactive rendering)
   if (recurring_outputs_enabled == false)
@@ -1614,9 +1592,10 @@ LuminaryResult device_query_gbuffer_meta(Device* device) {
   const uint16_t height = constant_memory->settings.height >> (constant_memory->settings.supersampling + 1);
 
   __FAILURE_HANDLE(device_download(
-    device->gbuffer_meta_dst, device->work_buffers->gbuffer_meta, 0, sizeof(GBufferMetaData) * width * height, device->renderer->stream));
+    device->gbuffer_meta_dst, device->work_buffers->gbuffer_meta, 0, sizeof(GBufferMetaData) * width * height,
+    device->context->renderer->stream));
 
-  CUDA_FAILURE_HANDLE(cuEventRecord(device->event_queue_gbuffer_meta, device->renderer->stream));
+  CUDA_FAILURE_HANDLE(cuEventRecord(device->event_queue_gbuffer_meta, device->context->renderer->stream));
   device->gbuffer_meta_state = GBUFFER_META_STATE_QUEUED;
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
@@ -1672,14 +1651,13 @@ LuminaryResult device_destroy(Device** device) {
   __CHECK_NULL_ARGUMENT(device);
   __CHECK_NULL_ARGUMENT(*device);
 
-  __FAILURE_HANDLE(device_renderer_shutdown((*device)->renderer));
+  __FAILURE_HANDLE(device_context_shutdown((*device)->context));
 
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent((*device)->cuda_ctx));
   CUDA_FAILURE_HANDLE(cuCtxSynchronize());
 
   __FAILURE_HANDLE(device_abort_destroy(&(*device)->abort));
-  __FAILURE_HANDLE(device_output_destroy(&(*device)->output));
-  __FAILURE_HANDLE(device_renderer_destroy(&(*device)->renderer));
+  __FAILURE_HANDLE(device_context_destroy(&(*device)->context));
   __FAILURE_HANDLE(device_work_buffers_destroy(&(*device)->work_buffers));
   __FAILURE_HANDLE(device_embedded_data_destroy(&(*device)->embedded_data));
 
@@ -1695,8 +1673,6 @@ LuminaryResult device_destroy(Device** device) {
   __FAILURE_HANDLE(device_texture_manager_destroy(&(*device)->textures));
   __FAILURE_HANDLE(device_material_manager_destroy(&(*device)->materials));
   __FAILURE_HANDLE(device_mesh_instance_manager_destroy(&(*device)->instances));
-
-  __FAILURE_HANDLE(device_post_destroy(&(*device)->post));
 
   for (uint32_t kernel_id = 0; kernel_id < CUDA_KERNEL_TYPE_COUNT; kernel_id++) {
     __FAILURE_HANDLE(kernel_destroy(&(*device)->cuda_kernels[kernel_id]));

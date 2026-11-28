@@ -178,7 +178,7 @@ static LuminaryResult _device_manager_handle_device_render_finished(DeviceManage
     return LUMINARY_SUCCESS;
 
   __FAILURE_HANDLE(device_update_render_time(device, data));
-  __FAILURE_HANDLE(sample_time_set_time(device_manager->sample_time, data->common.device_index, device->renderer->last_time));
+  __FAILURE_HANDLE(sample_time_set_time(device_manager->sample_time, data->common.device_index, device->context->renderer->last_time));
 
   return LUMINARY_SUCCESS;
 }
@@ -211,7 +211,7 @@ static LuminaryResult _device_manager_handle_device_output_queue_work(DeviceMana
 
   Device* device = device_manager->devices[data->common.device_index];
 
-  __FAILURE_HANDLE(device_renderer_get_render_time(device->renderer, data->render_event_id, &data->descriptor.meta_data.time));
+  __FAILURE_HANDLE(device_renderer_get_render_time(device->context->renderer, data->render_event_id, &data->descriptor.meta_data.time));
   __FAILURE_HANDLE(host_queue_output_copy_from_device(device_manager->host, data->descriptor));
 
   // The host is now the owner of the handle.
@@ -267,7 +267,7 @@ static LuminaryResult _device_manager_handle_scene_updates_deferred_work(DeviceM
   Device* device = device_manager->devices[device_manager->main_device_index];
 
   uint32_t renderer_status;
-  __FAILURE_HANDLE(device_renderer_get_status(device->renderer, &renderer_status));
+  __FAILURE_HANDLE(device_renderer_get_status(device->context->renderer, &renderer_status));
 
   *defer_execution = (renderer_status & DEVICE_RENDERER_STATUS_FLAG_FIRST_SAMPLE) != 0;
 
@@ -295,11 +295,11 @@ static LuminaryResult _device_manager_handle_scene_updates_queue_work(DeviceMana
 
   if (flags & SCENE_DIRTY_FLAG_INTEGRATION) {
     for (uint32_t device_id = 0; device_id < device_count; device_id++) {
-      __FAILURE_HANDLE_CRITICAL(device_renderer_request_abort(device_manager->devices[device_id]->renderer));
+      __FAILURE_HANDLE_CRITICAL(device_context_request_abort(device_manager->devices[device_id]->context));
     }
 
     for (uint32_t device_id = 0; device_id < device_count; device_id++) {
-      __FAILURE_HANDLE_CRITICAL(device_renderer_wait_for_abort_submission(device_manager->devices[device_id]->renderer));
+      __FAILURE_HANDLE_CRITICAL(device_context_wait_for_abort_submission(device_manager->devices[device_id]->context));
     }
   }
 
@@ -412,15 +412,8 @@ static LuminaryResult _device_manager_handle_scene_updates_queue_work(DeviceMana
     }
   }
 
-  if (flags & SCENE_DIRTY_FLAG_OUTPUT) {
-    for (uint32_t device_id = 0; device_id < device_count; device_id++) {
-      Device* device = device_manager->devices[device_id];
-
-      // If only the output is dirty, we need to make sure that a new output is generated.
-      if ((flags & SCENE_DIRTY_FLAG_INTEGRATION) == 0) {
-        __FAILURE_HANDLE_CRITICAL(device_set_output_dirty(device));
-      }
-    }
+  if ((flags & SCENE_DIRTY_FLAG_OUTPUT) != 0 && (flags & SCENE_DIRTY_FLAG_INTEGRATION) == 0) {
+    __FAILURE_HANDLE_CRITICAL(device_set_output_dirty(device_manager->devices[device_manager->main_device_index]));
   }
 
   if (flags & SCENE_DIRTY_FLAG_MATERIALS) {
@@ -468,8 +461,8 @@ static LuminaryResult _device_manager_handle_scene_updates_queue_work(DeviceMana
 
     // Main device always computes the first samples
     __FAILURE_HANDLE_CRITICAL(device_setup_undersampling(main_device, &scene->settings));
-    __FAILURE_HANDLE_CRITICAL(
-      adaptive_sampler_allocate_sample(device_manager->adaptive_sampler, &main_device->renderer->sample_allocation, num_initial_samples));
+    __FAILURE_HANDLE_CRITICAL(adaptive_sampler_allocate_sample(
+      device_manager->adaptive_sampler, &main_device->context->renderer->sample_allocation, num_initial_samples));
 
     DeviceRendererQueueArgs render_args;
     render_args.max_depth                         = min(scene->settings.max_ray_depth, PATH_ID_DEPTH_MASK);
@@ -495,7 +488,7 @@ static LuminaryResult _device_manager_handle_scene_updates_queue_work(DeviceMana
         __FAILURE_HANDLE_CRITICAL(device_get_recommended_sample_queue_counts(device, &recommended_sample_count));
 
         __FAILURE_HANDLE_CRITICAL(adaptive_sampler_allocate_sample(
-          device_manager->adaptive_sampler, &device->renderer->sample_allocation, recommended_sample_count));
+          device_manager->adaptive_sampler, &device->context->renderer->sample_allocation, recommended_sample_count));
       }
 
       __FAILURE_HANDLE_CRITICAL(device_unset_abort(device));
@@ -989,7 +982,7 @@ static LuminaryResult _device_manager_shutdown_renderers(DeviceManager* device_m
   for (uint32_t device_id = 0; device_id < num_devices; device_id++) {
     const Device* device = device_manager->devices[device_id];
 
-    __FAILURE_HANDLE(device_renderer_shutdown(device->renderer));
+    __FAILURE_HANDLE(device_context_shutdown(device->context));
   }
 
   return LUMINARY_SUCCESS;
