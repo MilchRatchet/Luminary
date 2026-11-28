@@ -247,7 +247,7 @@ static LuminaryResult _lum_serializer_serialize_struct(
   for (uint32_t member_id = 0; member_id < member_count; member_id++) {
     const LumBuiltinTypeMember* member = members + member_id;
 
-    if (member->max_version < LUM_VERSION_CURRENT)
+    if (member->parse_only || member->max_version < LUM_VERSION_CURRENT)
       continue;
 
     const bool member_is_struct      = lum_builtin_types_member_counts[member->type] > 0;

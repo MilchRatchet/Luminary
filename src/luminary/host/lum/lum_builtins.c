@@ -1,8 +1,10 @@
 #include "lum_builtins.h"
 
+#include <float.h>
 #include <stddef.h>
 #include <string.h>
 
+#include "camera.h"
 #include "internal_error.h"
 #include "lum_tokenizer.h"
 #include "particles.h"
@@ -33,6 +35,7 @@ const char* lum_builtin_types_strings[LUM_BUILTIN_TYPE_COUNT] = {
   [LUM_BUILTIN_TYPE_CAMERATHINLENS]   = "CameraThinLens",
   [LUM_BUILTIN_TYPE_CAMERALENS]       = "CameraLens",
   [LUM_BUILTIN_TYPE_CAMERASENSOR]     = "CameraSensor",
+  [LUM_BUILTIN_TYPE_TONEMAPPARAMS]    = "TonemapParams",
 };
 
 const size_t lum_builtin_types_sizes[LUM_BUILTIN_TYPE_COUNT] = {
@@ -61,6 +64,7 @@ const size_t lum_builtin_types_sizes[LUM_BUILTIN_TYPE_COUNT] = {
   [LUM_BUILTIN_TYPE_CAMERATHINLENS]   = sizeof(LumBuiltinCameraThinLens),
   [LUM_BUILTIN_TYPE_CAMERALENS]       = sizeof(LumBuiltinCameraLens),
   [LUM_BUILTIN_TYPE_CAMERASENSOR]     = sizeof(LumBuiltinCameraSensor),
+  [LUM_BUILTIN_TYPE_TONEMAPPARAMS]    = sizeof(LuminaryTonemapParams),
 };
 
 const char* lum_builtin_types_mnemonic[LUM_BUILTIN_TYPE_COUNT] = {
@@ -89,6 +93,7 @@ const char* lum_builtin_types_mnemonic[LUM_BUILTIN_TYPE_COUNT] = {
   [LUM_BUILTIN_TYPE_CAMERATHINLENS]   = "camt",
   [LUM_BUILTIN_TYPE_CAMERALENS]       = "caml",
   [LUM_BUILTIN_TYPE_CAMERASENSOR]     = "cams",
+  [LUM_BUILTIN_TYPE_TONEMAPPARAMS]    = "tmap",
 };
 
 const bool lum_builtin_types_addressable[LUM_BUILTIN_TYPE_COUNT] = {
@@ -117,6 +122,7 @@ const bool lum_builtin_types_addressable[LUM_BUILTIN_TYPE_COUNT] = {
   [LUM_BUILTIN_TYPE_CAMERATHINLENS]   = false,
   [LUM_BUILTIN_TYPE_CAMERALENS]       = false,
   [LUM_BUILTIN_TYPE_CAMERASENSOR]     = false,
+  [LUM_BUILTIN_TYPE_TONEMAPPARAMS]    = false,
 };
 
 const bool lum_builtin_types_accessible[LUM_BUILTIN_TYPE_COUNT] = {
@@ -145,6 +151,7 @@ const bool lum_builtin_types_accessible[LUM_BUILTIN_TYPE_COUNT] = {
   [LUM_BUILTIN_TYPE_CAMERATHINLENS]   = true,
   [LUM_BUILTIN_TYPE_CAMERALENS]       = true,
   [LUM_BUILTIN_TYPE_CAMERASENSOR]     = true,
+  [LUM_BUILTIN_TYPE_TONEMAPPARAMS]    = true,
 };
 
 #define __BUILTIN_ENUM_PAIR(__internal_macro_enum, __macro_min_ver, __macro_max_ver) \
@@ -161,6 +168,10 @@ const LumBuiltinEnumValuePair lum_builtin_enums[] = {
   __BUILTIN_ENUM_PAIR(SHADING_MODE_NORMAL, 1, LUM_VERSION_CURRENT),
   __BUILTIN_ENUM_PAIR(SHADING_MODE_IDENTIFICATION, 1, LUM_VERSION_CURRENT),
   __BUILTIN_ENUM_PAIR(SHADING_MODE_LIGHTS, 1, LUM_VERSION_CURRENT),
+
+  __BUILTIN_ENUM_PAIR(ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY, 1, LUM_VERSION_CURRENT),
+  __BUILTIN_ENUM_PAIR(ADAPTIVE_SAMPLING_OUTPUT_MODE_ERROR, 1, LUM_VERSION_CURRENT),
+  __BUILTIN_ENUM_PAIR(ADAPTIVE_SAMPLING_OUTPUT_MODE_SAMPLE_DISTRIBUTION, 1, LUM_VERSION_CURRENT),
   // LuminaryTonemap
   __BUILTIN_ENUM_PAIR(TONEMAP_NONE, 1, LUM_VERSION_CURRENT),
   __BUILTIN_ENUM_PAIR(TONEMAP_ACES, 1, LUM_VERSION_CURRENT),
@@ -209,6 +220,10 @@ const LumBuiltinEnumValuePair lum_builtin_enums[] = {
   __BUILTIN_ENUM_PAIR(LENS_TEMPLATE_PHYSICAL_I, 1, LUM_VERSION_CURRENT),
   __BUILTIN_ENUM_PAIR(LENS_TEMPLATE_PHYSICAL_J, 1, LUM_VERSION_CURRENT),
   __BUILTIN_ENUM_PAIR(LENS_TEMPLATE_PHYSICAL_K, 1, LUM_VERSION_CURRENT),
+
+  __BUILTIN_ENUM_PAIR(SENSOR_RESPONSE_IDEAL, 1, LUM_VERSION_CURRENT),
+  __BUILTIN_ENUM_PAIR(SENSOR_RESPONSE_FILM, 1, LUM_VERSION_CURRENT),
+  __BUILTIN_ENUM_PAIR(SENSOR_RESPONSE_DIGITAL, 1, LUM_VERSION_CURRENT),
 };
 LUM_STATIC_SIZE_ASSERT(lum_builtin_enums, sizeof(LumBuiltinEnumValuePair) * LUM_BUILTIN_ENUM_COUNT);
 
@@ -228,14 +243,21 @@ LUM_STATIC_SIZE_ASSERT(lum_builtin_enums, sizeof(LumBuiltinEnumValuePair) * LUM_
     LumBuiltinCloudLayer: LUM_BUILTIN_TYPE_CLOUDLAYER,                                \
     LumBuiltinCameraThinLens: LUM_BUILTIN_TYPE_CAMERATHINLENS,                        \
     LumBuiltinCameraLens: LUM_BUILTIN_TYPE_CAMERALENS,                                \
-    LumBuiltinCameraSensor: LUM_BUILTIN_TYPE_CAMERASENSOR)
+    LumBuiltinCameraSensor: LUM_BUILTIN_TYPE_CAMERASENSOR,                            \
+    LuminaryTonemapParams: LUM_BUILTIN_TYPE_TONEMAPPARAMS)
 
-#define _LUM_BUILTIN_MEMBER(__macro_base_struct, __macro_member_name, __macro_min_ver, __macro_max_ver) \
-  {.type        = _LUM_BUILTIN_C_TYPE_TO_BUILTIN_TYPE(__macro_base_struct, __macro_member_name),        \
-   .offset      = offsetof(__macro_base_struct, __macro_member_name),                                   \
-   .name        = #__macro_member_name,                                                                 \
-   .min_version = (__macro_min_ver),                                                                    \
-   .max_version = (__macro_max_ver)}
+#define _LUM_BUILTIN_MEMBER_IMPL(base_struct, member_name, min_ver, max_ver, legacy) \
+  {.type        = _LUM_BUILTIN_C_TYPE_TO_BUILTIN_TYPE(base_struct, member_name),     \
+   .offset      = offsetof(base_struct, member_name),                                \
+   .name        = #member_name,                                                      \
+   .min_version = (min_ver),                                                         \
+   .max_version = (max_ver),                                                         \
+   .parse_only  = (legacy)}
+
+#define _LUM_BUILTIN_MEMBER(base_struct, member_name, min_ver, max_ver) \
+  _LUM_BUILTIN_MEMBER_IMPL(base_struct, member_name, min_ver, max_ver, false)
+
+#define _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(member_name) _LUM_BUILTIN_MEMBER_IMPL(LumBuiltinCamera, member_name, 1, LUM_VERSION_CURRENT, true)
 
 static const LumBuiltinTypeMember _lum_builtin_member_rgbf[] = {
   _LUM_BUILTIN_MEMBER(LuminaryRGBF, r, 1, LUM_VERSION_CURRENT),
@@ -273,10 +295,11 @@ static const LumBuiltinTypeMember _lum_builtin_member_camera[] = {
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, aperture_shape, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, aperture_blade_count, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, exposure, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, shutter_speed, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, tonemap, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, agx_custom_slope, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, agx_custom_power, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, agx_custom_saturation, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(agx_custom_slope),
+  _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(agx_custom_power),
+  _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(agx_custom_saturation),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, use_local_error_minimization, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, glow_mode, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, glow_strength, 1, LUM_VERSION_CURRENT),
@@ -285,14 +308,15 @@ static const LumBuiltinTypeMember _lum_builtin_member_camera[] = {
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, purkinje, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, purkinje_kappa1, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, purkinje_kappa2, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, use_color_correction, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, color_correction, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, white_balance_red_cyan, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, white_balance_blue_yellow, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, highlights, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, shadows, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, saturation, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, dynamic_range, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(use_color_correction),
+  _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(color_correction),
+  _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(white_balance_red_cyan),
+  _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(white_balance_blue_yellow),
+  _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(highlights),
+  _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(shadows),
+  _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(saturation),
+  _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(dynamic_range),
+  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, tonemap_params, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, lens_template, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, thin_lens, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, lens, 1, LUM_VERSION_CURRENT),
@@ -319,6 +343,7 @@ static const LumBuiltinTypeMember _lum_builtin_member_sky[] = {
   _LUM_BUILTIN_MEMBER(LumBuiltinSky, altitude, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinSky, moon_azimuth, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinSky, moon_altitude, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinSky, moon_tex_offset, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinSky, sun_strength, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinSky, base_density, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinSky, ozone_absorption, 1, LUM_VERSION_CURRENT),
@@ -422,6 +447,7 @@ static const LumBuiltinTypeMember _lum_builtin_member_adaptive_sampling[] = {
   _LUM_BUILTIN_MEMBER(LumBuiltinAdaptiveSampling, max_sampling_rate, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinAdaptiveSampling, avg_sampling_rate, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinAdaptiveSampling, update_interval, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinAdaptiveSampling, output_mode, 1, LUM_VERSION_CURRENT),
 };
 
 static const LumBuiltinTypeMember _lum_builtin_member_cloud_layer[] = {
@@ -439,6 +465,7 @@ static const LumBuiltinTypeMember _lum_builtin_member_cloud_layer[] = {
 static const LumBuiltinTypeMember _lum_builtin_member_camera_thin_lens[] = {
   _LUM_BUILTIN_MEMBER(LumBuiltinCameraThinLens, fov, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCameraThinLens, aperture_size, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinCameraThinLens, object_distance, 1, LUM_VERSION_CURRENT),
 };
 
 static const LumBuiltinTypeMember _lum_builtin_member_camera_lens[] = {
@@ -460,6 +487,18 @@ static const LumBuiltinTypeMember _lum_builtin_member_camera_sensor[] = {
   _LUM_BUILTIN_MEMBER(LumBuiltinCameraSensor, film_grain_strength, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCameraSensor, film_grain_size, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCameraSensor, film_grain_amplitude, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinCameraSensor, response_model, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinCameraSensor, film_thickness, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinCameraSensor, microlens_acceptance_angle, 1, LUM_VERSION_CURRENT),
+};
+
+static const LumBuiltinTypeMember _lum_builtin_member_tonemap_params[] = {
+  _LUM_BUILTIN_MEMBER(LuminaryTonemapParams, highlights, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LuminaryTonemapParams, shadows, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LuminaryTonemapParams, saturation, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LuminaryTonemapParams, dynamic_range, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LuminaryTonemapParams, white_balance_red_cyan, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LuminaryTonemapParams, white_balance_blue_yellow, 1, LUM_VERSION_CURRENT),
 };
 
 const uint32_t lum_builtin_types_member_counts[LUM_BUILTIN_TYPE_COUNT] = {
@@ -488,6 +527,7 @@ const uint32_t lum_builtin_types_member_counts[LUM_BUILTIN_TYPE_COUNT] = {
   [LUM_BUILTIN_TYPE_CAMERATHINLENS]   = sizeof(_lum_builtin_member_camera_thin_lens) / sizeof(LumBuiltinTypeMember),
   [LUM_BUILTIN_TYPE_CAMERALENS]       = sizeof(_lum_builtin_member_camera_lens) / sizeof(LumBuiltinTypeMember),
   [LUM_BUILTIN_TYPE_CAMERASENSOR]     = sizeof(_lum_builtin_member_camera_sensor) / sizeof(LumBuiltinTypeMember),
+  [LUM_BUILTIN_TYPE_TONEMAPPARAMS]    = sizeof(_lum_builtin_member_tonemap_params) / sizeof(LumBuiltinTypeMember),
 };
 
 const LumBuiltinTypeMember* lum_builtin_types_member[LUM_BUILTIN_TYPE_COUNT] = {
@@ -516,6 +556,7 @@ const LumBuiltinTypeMember* lum_builtin_types_member[LUM_BUILTIN_TYPE_COUNT] = {
   [LUM_BUILTIN_TYPE_CAMERATHINLENS]   = _lum_builtin_member_camera_thin_lens,
   [LUM_BUILTIN_TYPE_CAMERALENS]       = _lum_builtin_member_camera_lens,
   [LUM_BUILTIN_TYPE_CAMERASENSOR]     = _lum_builtin_member_camera_sensor,
+  [LUM_BUILTIN_TYPE_TONEMAPPARAMS]    = _lum_builtin_member_tonemap_params,
 };
 
 LuminaryResult lum_builtin_assignment_is_valid(LumBuiltinType dst_type, LumBuiltinType src_type, bool* is_assignable) {
@@ -560,6 +601,7 @@ LuminaryResult lum_builtin_settings_init(LumBuiltinSettings* settings, uint32_t 
     .max_sampling_rate = 256,
     .avg_sampling_rate = 2,
     .update_interval   = 64,
+    .output_mode       = LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY,
   };
 
   return LUMINARY_SUCCESS;
@@ -573,8 +615,9 @@ static LuminaryResult _lum_builtin_camera_thin_lens_init(LumBuiltinCameraThinLen
   if (version < 1)
     return LUMINARY_SUCCESS;
 
-  camera->fov           = 1.0f;
-  camera->aperture_size = 0.0f;
+  camera->fov             = 1.0f;
+  camera->aperture_size   = 0.0f;
+  camera->object_distance = 1.0f;
 
   return LUMINARY_SUCCESS;
 }
@@ -599,7 +642,8 @@ static LuminaryResult _lum_builtin_camera_lens_init(LumBuiltinCameraLens* camera
   return LUMINARY_SUCCESS;
 }
 
-static LuminaryResult _lum_builtin_camera_sensor_init(LumBuiltinCameraSensor* camera, uint32_t version) {
+static LuminaryResult _lum_builtin_camera_sensor_init(
+  LumBuiltinCameraSensor* camera, const LuminaryCameraSensor* defaults, uint32_t version) {
   __CHECK_NULL_ARGUMENT(camera);
 
   memset(camera, 0, sizeof(LumBuiltinCameraSensor));
@@ -614,6 +658,9 @@ static LuminaryResult _lum_builtin_camera_sensor_init(LumBuiltinCameraSensor* ca
   camera->film_grain_strength              = 0.0f;
   camera->film_grain_size                  = 10.0f;
   camera->film_grain_amplitude             = 1.0f;
+  camera->response_model                   = defaults->response_model;
+  camera->film_thickness                   = defaults->film_thickness;
+  camera->microlens_acceptance_angle       = defaults->microlens_acceptance_angle;
 
   return LUMINARY_SUCCESS;
 }
@@ -626,6 +673,9 @@ LuminaryResult lum_builtin_camera_init(LumBuiltinCamera* camera, uint32_t versio
   if (version < 1)
     return LUMINARY_SUCCESS;
 
+  LuminaryCamera defaults;
+  __FAILURE_HANDLE(camera_get_default(&defaults));
+
   camera->pos.x                        = 0.0f;
   camera->pos.y                        = 0.0f;
   camera->pos.z                        = 0.0f;
@@ -635,6 +685,7 @@ LuminaryResult lum_builtin_camera_init(LumBuiltinCamera* camera, uint32_t versio
   camera->aperture_shape               = LUMINARY_APERTURE_ROUND;
   camera->aperture_blade_count         = 7;
   camera->exposure                     = 0.0f;
+  camera->shutter_speed                = defaults.shutter_speed;
   camera->glow_mode                    = LUMINARY_GLOW_MODE_MONOCHROMATIC;
   camera->glow_strength                = 0.01f;
   camera->glow_color                   = (LuminaryRGBF) {1.0f, 1.0f, 1.0f};
@@ -657,6 +708,7 @@ LuminaryResult lum_builtin_camera_init(LumBuiltinCamera* camera, uint32_t versio
   camera->shadows                      = 0.0f;
   camera->saturation                   = 0.0f;
   camera->dynamic_range                = 100.0f;
+  camera->tonemap_params               = defaults.tonemap_params;
   camera->lens_template                = LUMINARY_LENS_TEMPLATE_PHYSICAL_B;
   camera->white_balance_red_cyan       = 0.0f;
   camera->white_balance_blue_yellow    = 0.0f;
@@ -664,7 +716,7 @@ LuminaryResult lum_builtin_camera_init(LumBuiltinCamera* camera, uint32_t versio
 
   __FAILURE_HANDLE(_lum_builtin_camera_thin_lens_init(&camera->thin_lens, version));
   __FAILURE_HANDLE(_lum_builtin_camera_lens_init(&camera->lens, version));
-  __FAILURE_HANDLE(_lum_builtin_camera_sensor_init(&camera->sensor, version));
+  __FAILURE_HANDLE(_lum_builtin_camera_sensor_init(&camera->sensor, &defaults.sensor, version));
 
   return LUMINARY_SUCCESS;
 }
@@ -913,7 +965,7 @@ LuminaryResult lum_builtin_settings_convert(const LumBuiltinSettings* settings, 
   dst_settings->adaptive_sampling_settings.max_sampling_rate = settings->adaptive_sampling_settings.max_sampling_rate;
   dst_settings->adaptive_sampling_settings.avg_sampling_rate = settings->adaptive_sampling_settings.avg_sampling_rate;
   dst_settings->adaptive_sampling_settings.update_interval   = settings->adaptive_sampling_settings.update_interval;
-  dst_settings->adaptive_sampling_settings.output_mode       = LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY;
+  dst_settings->adaptive_sampling_settings.output_mode       = settings->adaptive_sampling_settings.output_mode;
 
   return LUMINARY_SUCCESS;
 }
@@ -967,11 +1019,16 @@ LuminaryResult lum_builtin_camera_convert(const LumBuiltinCamera* camera, Lumina
   if (version < 1)
     return LUMINARY_SUCCESS;
 
-  dst_camera->pos                          = camera->pos;
-  dst_camera->rotation                     = camera->rotation;
-  dst_camera->aperture_shape               = camera->aperture_shape;
-  dst_camera->aperture_blade_count         = camera->aperture_blade_count;
-  dst_camera->exposure                     = camera->exposure;
+  __FAILURE_HANDLE(camera_get_default(dst_camera));
+
+  dst_camera->pos                  = camera->pos;
+  dst_camera->rotation             = camera->rotation;
+  dst_camera->aperture_shape       = camera->aperture_shape;
+  dst_camera->aperture_blade_count = camera->aperture_blade_count;
+  dst_camera->exposure             = camera->exposure;
+  if (camera->shutter_speed > 0.0f && camera->shutter_speed <= FLT_MAX) {
+    dst_camera->shutter_speed = camera->shutter_speed;
+  }
   dst_camera->tonemap                      = camera->tonemap;
   dst_camera->use_local_error_minimization = camera->use_local_error_minimization;
   dst_camera->glow_mode                    = camera->glow_mode;
@@ -981,12 +1038,17 @@ LuminaryResult lum_builtin_camera_convert(const LumBuiltinCamera* camera, Lumina
   dst_camera->purkinje                     = camera->purkinje;
   dst_camera->purkinje_kappa1              = camera->purkinje_kappa1;
   dst_camera->purkinje_kappa2              = camera->purkinje_kappa2;
+  dst_camera->tonemap_params               = camera->tonemap_params;
 
   dst_camera->lens_template = camera->lens_template;
 
-  dst_camera->thin_lens.fov             = camera->thin_lens.fov;
-  dst_camera->thin_lens.aperture_size   = camera->thin_lens.aperture_size;
-  dst_camera->thin_lens.object_distance = camera->thin_lens.object_distance;
+  dst_camera->thin_lens.fov           = camera->thin_lens.fov;
+  dst_camera->thin_lens.aperture_size = camera->thin_lens.aperture_size;
+
+  const float object_distance = camera->thin_lens.object_distance;
+  if (object_distance > 0.0f && object_distance <= FLT_MAX) {
+    dst_camera->thin_lens.object_distance = object_distance;
+  }
 
   dst_camera->lens.f_stop                 = camera->lens.f_stop;
   dst_camera->lens.sensor_distance        = camera->lens.sensor_distance;
@@ -1004,6 +1066,9 @@ LuminaryResult lum_builtin_camera_convert(const LumBuiltinCamera* camera, Lumina
   dst_camera->sensor.film_grain_strength              = camera->sensor.film_grain_strength;
   dst_camera->sensor.film_grain_size                  = camera->sensor.film_grain_size;
   dst_camera->sensor.film_grain_amplitude             = camera->sensor.film_grain_amplitude;
+  dst_camera->sensor.response_model                   = camera->sensor.response_model;
+  dst_camera->sensor.film_thickness                   = camera->sensor.film_thickness;
+  dst_camera->sensor.microlens_acceptance_angle       = camera->sensor.microlens_acceptance_angle;
 
   return LUMINARY_SUCCESS;
 }
@@ -1224,6 +1289,7 @@ LuminaryResult lum_builtin_settings_serialize(const LuminaryRendererSettings* se
   dst_settings->adaptive_sampling_settings.max_sampling_rate = settings->adaptive_sampling_settings.max_sampling_rate;
   dst_settings->adaptive_sampling_settings.avg_sampling_rate = settings->adaptive_sampling_settings.avg_sampling_rate;
   dst_settings->adaptive_sampling_settings.update_interval   = settings->adaptive_sampling_settings.update_interval;
+  dst_settings->adaptive_sampling_settings.output_mode       = settings->adaptive_sampling_settings.output_mode;
 
   return LUMINARY_SUCCESS;
 }
@@ -1271,6 +1337,7 @@ LuminaryResult lum_builtin_camera_serialize(const LuminaryCamera* camera, LumBui
   dst_camera->aperture_shape               = camera->aperture_shape;
   dst_camera->aperture_blade_count         = camera->aperture_blade_count;
   dst_camera->exposure                     = camera->exposure;
+  dst_camera->shutter_speed                = camera->shutter_speed;
   dst_camera->tonemap                      = camera->tonemap;
   dst_camera->use_local_error_minimization = camera->use_local_error_minimization;
   dst_camera->glow_mode                    = camera->glow_mode;
@@ -1280,11 +1347,13 @@ LuminaryResult lum_builtin_camera_serialize(const LuminaryCamera* camera, LumBui
   dst_camera->purkinje                     = camera->purkinje;
   dst_camera->purkinje_kappa1              = camera->purkinje_kappa1;
   dst_camera->purkinje_kappa2              = camera->purkinje_kappa2;
+  dst_camera->tonemap_params               = camera->tonemap_params;
 
   dst_camera->lens_template = camera->lens_template;
 
-  dst_camera->thin_lens.fov           = camera->thin_lens.fov;
-  dst_camera->thin_lens.aperture_size = camera->thin_lens.aperture_size;
+  dst_camera->thin_lens.fov             = camera->thin_lens.fov;
+  dst_camera->thin_lens.aperture_size   = camera->thin_lens.aperture_size;
+  dst_camera->thin_lens.object_distance = camera->thin_lens.object_distance;
 
   dst_camera->lens.f_stop                 = camera->lens.f_stop;
   dst_camera->lens.sensor_distance        = camera->lens.sensor_distance;
@@ -1302,6 +1371,9 @@ LuminaryResult lum_builtin_camera_serialize(const LuminaryCamera* camera, LumBui
   dst_camera->sensor.film_grain_strength              = camera->sensor.film_grain_strength;
   dst_camera->sensor.film_grain_size                  = camera->sensor.film_grain_size;
   dst_camera->sensor.film_grain_amplitude             = camera->sensor.film_grain_amplitude;
+  dst_camera->sensor.response_model                   = camera->sensor.response_model;
+  dst_camera->sensor.film_thickness                   = camera->sensor.film_thickness;
+  dst_camera->sensor.microlens_acceptance_angle       = camera->sensor.microlens_acceptance_angle;
 
   return LUMINARY_SUCCESS;
 }

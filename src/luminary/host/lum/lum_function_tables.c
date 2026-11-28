@@ -678,6 +678,30 @@ static LuminaryResult _lum_function_store_camera_sensor(LumVirtualMachine* vm, c
   return LUMINARY_SUCCESS;
 }
 
+static LuminaryResult _lum_function_load_tonemap_params(LumVirtualMachine* vm, const LumFunctionLoadInfo* info) {
+  __CHECK_NULL_ARGUMENT(vm);
+  __CHECK_NULL_ARGUMENT(info);
+
+  LuminaryTonemapParams* dst;
+  __FAILURE_HANDLE(lum_function_resolve_stack_address(vm, &info->dst, (void**) &dst));
+
+  *dst = vm->host->camera.tonemap_params;
+
+  return LUMINARY_SUCCESS;
+}
+
+static LuminaryResult _lum_function_store_tonemap_params(LumVirtualMachine* vm, const LumFunctionStoreInfo* info) {
+  __CHECK_NULL_ARGUMENT(vm);
+  __CHECK_NULL_ARGUMENT(info);
+
+  const LuminaryTonemapParams* src;
+  __FAILURE_HANDLE(lum_function_resolve_generic_address(vm, &info->src, (const void**) &src));
+
+  vm->host->camera.tonemap_params = *src;
+
+  return LUMINARY_SUCCESS;
+}
+
 ////////////////////////////////////////////////////////////////////
 // Tables
 ////////////////////////////////////////////////////////////////////
@@ -707,6 +731,7 @@ const LumFunctionLoad lum_function_tables_ldg[LUM_BUILTIN_TYPE_COUNT] = {
   [LUM_BUILTIN_TYPE_CAMERATHINLENS]   = (const LumFunctionLoad) _lum_function_load_camera_thin_lens,
   [LUM_BUILTIN_TYPE_CAMERALENS]       = (const LumFunctionLoad) _lum_function_load_camera_lens,
   [LUM_BUILTIN_TYPE_CAMERASENSOR]     = (const LumFunctionLoad) _lum_function_load_camera_sensor,
+  [LUM_BUILTIN_TYPE_TONEMAPPARAMS]    = (const LumFunctionLoad) _lum_function_load_tonemap_params,
 };
 
 const LumFunctionStore lum_function_tables_stg[LUM_BUILTIN_TYPE_COUNT] = {
@@ -734,4 +759,5 @@ const LumFunctionStore lum_function_tables_stg[LUM_BUILTIN_TYPE_COUNT] = {
   [LUM_BUILTIN_TYPE_CAMERATHINLENS]   = (const LumFunctionStore) _lum_function_store_camera_thin_lens,
   [LUM_BUILTIN_TYPE_CAMERALENS]       = (const LumFunctionStore) _lum_function_store_camera_lens,
   [LUM_BUILTIN_TYPE_CAMERASENSOR]     = (const LumFunctionStore) _lum_function_store_camera_sensor,
+  [LUM_BUILTIN_TYPE_TONEMAPPARAMS]    = (const LumFunctionStore) _lum_function_store_tonemap_params,
 };

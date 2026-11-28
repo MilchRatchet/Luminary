@@ -38,6 +38,7 @@ enum LumBuiltinType {
   LUM_BUILTIN_TYPE_CAMERATHINLENS,
   LUM_BUILTIN_TYPE_CAMERALENS,
   LUM_BUILTIN_TYPE_CAMERASENSOR,
+  LUM_BUILTIN_TYPE_TONEMAPPARAMS,
   LUM_BUILTIN_TYPE_COUNT_VERSION_1,
 
   LUM_BUILTIN_TYPE_COUNT = LUM_BUILTIN_TYPE_COUNT_VERSION_1
@@ -56,7 +57,7 @@ extern const bool lum_builtin_types_accessible[LUM_BUILTIN_TYPE_COUNT];
 #define LUM_BUILTIN_ENUM_COUNT                                                                                                          \
   (LUMINARY_SHADING_MODE_COUNT + LUMINARY_TONEMAP_COUNT + LUMINARY_GLOW_MODE_COUNT + LUMINARY_APERTURE_COUNT                            \
    + LUMINARY_JERLOV_WATER_TYPE_COUNT + LUMINARY_SKY_MODE_COUNT + LUMINARY_PARTICLE_TYPE_COUNT + LUMINARY_MATERIAL_BASE_SUBSTRATE_COUNT \
-   + LUMINARY_LENS_TEMPLATE_COUNT)
+   + LUMINARY_LENS_TEMPLATE_COUNT + LUMINARY_SENSOR_RESPONSE_COUNT + LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_COUNT)
 
 struct LumBuiltinEnumValuePair {
   const char* string;
@@ -69,12 +70,15 @@ extern const LumBuiltinEnumValuePair lum_builtin_enums[LUM_BUILTIN_ENUM_COUNT];
 
 enum LumBuiltinEnum {
   // LuminaryShadingMode
-  LUM_BUILTIN_ENUM_SHADING_MODE_DEFAULT        = LUMINARY_SHADING_MODE_DEFAULT,
-  LUM_BUILTIN_ENUM_SHADING_MODE_ALBEDO         = LUMINARY_SHADING_MODE_ALBEDO,
-  LUM_BUILTIN_ENUM_SHADING_MODE_DEPTH          = LUMINARY_SHADING_MODE_DEPTH,
-  LUM_BUILTIN_ENUM_SHADING_MODE_NORMAL         = LUMINARY_SHADING_MODE_NORMAL,
-  LUM_BUILTIN_ENUM_SHADING_MODE_IDENTIFICATION = LUMINARY_SHADING_MODE_IDENTIFICATION,
-  LUM_BUILTIN_ENUM_SHADING_MODE_LIGHTS         = LUMINARY_SHADING_MODE_LIGHTS,
+  LUM_BUILTIN_ENUM_SHADING_MODE_DEFAULT                              = LUMINARY_SHADING_MODE_DEFAULT,
+  LUM_BUILTIN_ENUM_SHADING_MODE_ALBEDO                               = LUMINARY_SHADING_MODE_ALBEDO,
+  LUM_BUILTIN_ENUM_SHADING_MODE_DEPTH                                = LUMINARY_SHADING_MODE_DEPTH,
+  LUM_BUILTIN_ENUM_SHADING_MODE_NORMAL                               = LUMINARY_SHADING_MODE_NORMAL,
+  LUM_BUILTIN_ENUM_SHADING_MODE_IDENTIFICATION                       = LUMINARY_SHADING_MODE_IDENTIFICATION,
+  LUM_BUILTIN_ENUM_SHADING_MODE_LIGHTS                               = LUMINARY_SHADING_MODE_LIGHTS,
+  LUM_BUILTIN_ENUM_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY              = LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY,
+  LUM_BUILTIN_ENUM_ADAPTIVE_SAMPLING_OUTPUT_MODE_ERROR               = LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_ERROR,
+  LUM_BUILTIN_ENUM_ADAPTIVE_SAMPLING_OUTPUT_MODE_SAMPLE_DISTRIBUTION = LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_SAMPLE_DISTRIBUTION,
   // LuminaryTonemap
   LUM_BUILTIN_ENUM_TONEMAP_NONE       = LUMINARY_TONEMAP_NONE,
   LUM_BUILTIN_ENUM_TONEMAP_ACES       = LUMINARY_TONEMAP_ACES,
@@ -123,6 +127,9 @@ enum LumBuiltinEnum {
   LUM_BUILTIN_ENUM_LENS_TEMPLATE_PHYSICAL_I = LUMINARY_LENS_TEMPLATE_PHYSICAL_I,
   LUM_BUILTIN_ENUM_LENS_TEMPLATE_PHYSICAL_J = LUMINARY_LENS_TEMPLATE_PHYSICAL_J,
   LUM_BUILTIN_ENUM_LENS_TEMPLATE_PHYSICAL_K = LUMINARY_LENS_TEMPLATE_PHYSICAL_K,
+  LUM_BUILTIN_ENUM_SENSOR_RESPONSE_IDEAL    = LUMINARY_SENSOR_RESPONSE_IDEAL,
+  LUM_BUILTIN_ENUM_SENSOR_RESPONSE_FILM     = LUMINARY_SENSOR_RESPONSE_FILM,
+  LUM_BUILTIN_ENUM_SENSOR_RESPONSE_DIGITAL  = LUMINARY_SENSOR_RESPONSE_DIGITAL,
 } typedef LumBuiltinEnum;
 
 ////////////////////////////////////////////////////////////////////
@@ -135,6 +142,7 @@ struct LumBuiltinTypeMember {
   const char* name;
   uint32_t min_version;
   uint32_t max_version;
+  bool parse_only;
 } typedef LumBuiltinTypeMember;
 
 extern const uint32_t lum_builtin_types_member_counts[LUM_BUILTIN_TYPE_COUNT];
@@ -161,6 +169,7 @@ struct LumBuiltinAdaptiveSampling {
   uint32_t max_sampling_rate;
   uint32_t avg_sampling_rate;
   uint32_t update_interval;
+  LuminaryAdaptiveSamplingOutputMode output_mode;
 } typedef LumBuiltinAdaptiveSampling;
 
 struct LumBuiltinSettings {
@@ -206,6 +215,9 @@ struct LumBuiltinCameraSensor {
   float film_grain_strength;
   float film_grain_size;
   float film_grain_amplitude;
+  LuminarySensorResponseModel response_model;
+  float film_thickness;
+  float microlens_acceptance_angle;
 } typedef LumBuiltinCameraSensor;
 
 struct LumBuiltinCamera {
@@ -214,6 +226,7 @@ struct LumBuiltinCamera {
   LuminaryApertureShape aperture_shape;
   uint32_t aperture_blade_count;
   float exposure;
+  float shutter_speed;
   LuminaryToneMap tonemap;
   float agx_custom_slope;
   float agx_custom_power;
@@ -234,6 +247,7 @@ struct LumBuiltinCamera {
   float shadows;
   float saturation;
   float dynamic_range;
+  LuminaryTonemapParams tonemap_params;
   LuminaryLensTemplate lens_template;
   LumBuiltinCameraThinLens thin_lens;
   LumBuiltinCameraLens lens;
