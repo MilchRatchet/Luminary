@@ -98,6 +98,36 @@ LUMINARY_FUNCTION uint32_t sky_get_nearest_step_id(const SkyIntegrationParams pa
   return (uint32_t) fmaxf(((dist - params.start) / params.step_size) + 0.5f, 0.0f);
 }
 
+LUMINARY_FUNCTION float sky_get_moon_reflectance(const vec3 moon_pos) {
+  const vec3 bounce_ray = normalize_vector(sub_vector(device.sky.sun_pos, moon_pos));
+
+  if (sphere_ray_hit_outside(bounce_ray, moon_pos, get_vector(0.0f, 0.0f, 0.0f), SKY_EARTH_RADIUS))
+    return 0.0f;
+
+  const vec3 normal = normalize_vector(sub_vector(moon_pos, device.sky.moon_pos));
+
+  const float tex_u = 0.5f + device.sky.moon_tex_offset + atan2f(normal.z, normal.x) * (1.0f / (2.0f * PI));
+  const float tex_v = 0.5f + safe_asinf(normal.y) * (1.0f / PI);
+  const UV uv       = get_uv(tex_u, tex_v);
+
+  const float4 normal_vals = texture_load(device.moon_normal_tex, uv);
+
+  vec3 map_normal = get_vector(normal_vals.x, normal_vals.y, normal_vals.z);
+  map_normal      = scale_vector(map_normal, 2.0f);
+  map_normal      = sub_vector(map_normal, get_vector(1.0f, 1.0f, 1.0f));
+
+  const vec3 shading_normal = normalize_vector(transform_vec3(create_basis(normal), map_normal));
+  const float NdotL         = dot_product(shading_normal, bounce_ray);
+
+  if (NdotL <= 0.0f)
+    return 0.0f;
+
+  const float albedo      = texture_load(device.moon_albedo_tex, uv).x;
+  const float light_angle = sample_sphere_solid_angle(device.sky.sun_pos, SKY_SUN_RADIUS, moon_pos);
+
+  return albedo * NdotL * light_angle / (2.0f * PI);
+}
+
 template <bool CELESTIALS, bool CLOUD_SHADOWS>
 LUMINARY_FUNCTION Spectrum sky_compute_atmosphere(
   Spectrum& transmittance, const vec3 origin, const vec3 ray, SkyIntegrationParams params, uint32_t start_step, uint32_t end_step) {
@@ -188,38 +218,13 @@ LUMINARY_FUNCTION Spectrum sky_compute_atmosphere(
       result = spectrum_add(result, S);
     }
     else if (earth_hit > moon_hit) {
-      const vec3 moon_pos   = add_vector(origin, scale_vector(ray, moon_hit));
-      const vec3 bounce_ray = normalize_vector(sub_vector(device.sky.sun_pos, moon_pos));
+      const vec3 moon_pos     = add_vector(origin, scale_vector(ray, moon_hit));
+      const float reflectance = sky_get_moon_reflectance(moon_pos);
 
-      if (sphere_ray_hit_outside(bounce_ray, moon_pos, get_vector(0.0f, 0.0f, 0.0f), SKY_EARTH_RADIUS) == false) {
-        vec3 normal = normalize_vector(sub_vector(moon_pos, device.sky.moon_pos));
-
-        const float tex_u = 0.5f + device.sky.moon_tex_offset + atan2f(normal.z, normal.x) * (1.0f / (2.0f * PI));
-        const float tex_v = 0.5f + safe_asinf(normal.y) * (1.0f / PI);
-
-        const UV uv = get_uv(tex_u, tex_v);
-
-        const Mat3x3 tangent_space = create_basis(normal);
-
-        const float4 normal_vals = texture_load(device.moon_normal_tex, uv);
-
-        vec3 map_normal = get_vector(normal_vals.x, normal_vals.y, normal_vals.z);
-        map_normal      = scale_vector(map_normal, 2.0f);
-        map_normal      = sub_vector(map_normal, get_vector(1.0f, 1.0f, 1.0f));
-
-        normal = normalize_vector(transform_vec3(tangent_space, map_normal));
-
-        const float NdotL = dot_product(normal, bounce_ray);
-
-        if (NdotL > 0.0f) {
-          const float albedo = texture_load(device.moon_albedo_tex, uv).x;
-
-          const float light_angle = sample_sphere_solid_angle(device.sky.sun_pos, SKY_SUN_RADIUS, moon_pos);
-          const float weight      = albedo * device.sky.sun_strength * NdotL * light_angle / (2.0f * PI);
-
-          result =
-            spectrum_add(result, spectrum_mul(transmittance, spectrum_mul(SKY_MOON_SOLAR_FLUX, spectrum_scale(SKY_SUN_RADIANCE, weight))));
-        }
+      if (reflectance > 0.0f) {
+        const Spectrum moon_radiance =
+          spectrum_mul(SKY_MOON_SOLAR_FLUX, spectrum_scale(SKY_SUN_RADIANCE, reflectance * device.sky.sun_strength));
+        result = spectrum_add(result, spectrum_mul(transmittance, moon_radiance));
       }
     }
 
@@ -286,6 +291,38 @@ LUMINARY_FUNCTION RGBF sky_trace_inscattering(const vec3 origin, const vec3 ray,
   return inscattering;
 }
 
+template <bool ALLOW_UNDERWATER>
+LUMINARY_FUNCTION RGBF sky_hdri_color(const vec3 origin, const vec3 ray, const uint32_t state) {
+  const RGBF sky = sky_hdri_sample(ray);
+
+  if ((state & STATE_FLAG_CAMERA_DIRECTION) == 0)
+    return sky;
+
+  const vec3 sky_origin = world_to_sky_transform(origin);
+  const float sun_hit   = sphere_ray_intersection(ray, sky_origin, device.sky.sun_pos, SKY_SUN_RADIUS);
+  const float moon_hit  = sphere_ray_intersection(ray, sky_origin, device.sky.moon_pos, SKY_MOON_RADIUS);
+
+  if (sun_hit == FLT_MAX && moon_hit == FLT_MAX)
+    return sky;
+
+  if ((ALLOW_UNDERWATER && ocean_is_underwater(origin)) == false && sph_ray_hit_p0(ray, sky_origin, SKY_EARTH_RADIUS))
+    return sky;
+
+  if (sun_hit < moon_hit)
+    return add_color(sky, sky_get_sun_color(sky_origin, ray));
+
+  const vec3 moon_pos     = add_vector(sky_origin, scale_vector(ray, moon_hit));
+  const float reflectance = sky_get_moon_reflectance(moon_pos);
+
+  if (reflectance <= 0.0f)
+    return sky;
+
+  const Spectrum sunlight      = sky_get_sun_color_spectral(sky_origin, ray);
+  const Spectrum moon_radiance = spectrum_scale(spectrum_mul(SKY_MOON_SOLAR_FLUX, sunlight), reflectance);
+
+  return add_color(sky, sky_evaluate_radiance_from_spectrum(moon_radiance));
+}
+
 LUMINARY_FUNCTION RGBF sky_color_no_compute(const vec3 origin, const vec3 ray, const uint32_t state) {
   RGBF sky;
   switch (device.sky.mode) {
@@ -294,22 +331,7 @@ LUMINARY_FUNCTION RGBF sky_color_no_compute(const vec3 origin, const vec3 ray, c
       sky = splat_color(0.0f);
     } break;
     case LUMINARY_SKY_MODE_HDRI: {
-      sky = sky_hdri_sample(ray);
-
-      const bool include_sun = state & (STATE_FLAG_CAMERA_DIRECTION);
-      if (include_sun) {
-        const vec3 sky_origin = world_to_sky_transform(origin);
-
-        // HDRI does not include the sun, compute sun visibility
-        const bool ray_hits_sun   = sphere_ray_hit_outside(ray, sky_origin, device.sky.sun_pos, SKY_SUN_RADIUS);
-        const bool ray_hits_earth = (ocean_is_underwater(origin) == false) ? sph_ray_hit_p0(ray, sky_origin, SKY_EARTH_RADIUS) : false;
-
-        if (ray_hits_sun && ray_hits_earth == false) {
-          const RGBF sun_color = sky_get_sun_color(sky_origin, ray);
-
-          sky = add_color(sky, sun_color);
-        }
-      }
+      sky = sky_hdri_color<true>(origin, ray, state);
     } break;
     case LUMINARY_SKY_MODE_CONSTANT_COLOR: {
       sky = device.sky.constant_color;
@@ -332,22 +354,7 @@ LUMINARY_FUNCTION RGBF sky_color_main(const vec3 origin, const vec3 ray, const u
                           : sky_get_color<false>(sky_origin, ray, limit, device.sky.steps, path_id);
     } break;
     case LUMINARY_SKY_MODE_HDRI: {
-      sky = sky_hdri_sample(ray);
-
-      const bool include_sun = state & (STATE_FLAG_CAMERA_DIRECTION);
-      if (include_sun) {
-        const vec3 sky_origin = world_to_sky_transform(origin);
-
-        // HDRI does not include the sun, compute sun visibility
-        const bool ray_hits_sun   = sphere_ray_hit_outside(ray, sky_origin, device.sky.sun_pos, SKY_SUN_RADIUS);
-        const bool ray_hits_earth = sph_ray_hit_p0(ray, sky_origin, SKY_EARTH_RADIUS);
-
-        if (ray_hits_sun && !ray_hits_earth) {
-          const RGBF sun_color = sky_get_sun_color(sky_origin, ray);
-
-          sky = add_color(sky, sun_color);
-        }
-      }
+      sky = sky_hdri_color<false>(origin, ray, state);
     } break;
     case LUMINARY_SKY_MODE_CONSTANT_COLOR: {
       sky = device.sky.constant_color;
