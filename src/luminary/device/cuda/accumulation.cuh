@@ -215,7 +215,7 @@ LUMINARY_FUNCTION void accumulation_generate_result_impl(DeviceOutputPixel* snap
         // Relative standard error (RSE)
         const float rse = sqrtf(normalization) * coeff_variation;
 
-        const float value = 0.125f * 0.125f * 0.125f * rse * device.camera.exposure;
+        const float value = sqrtf(__saturatef(rse));
         const float red   = __saturatef(2.0f * value);
         const float green = __saturatef(2.0f * (value - 0.5f));
         const float blue  = __saturatef((value > 0.5f) ? 4.0f * (0.25f - fabsf(value - 1.0f)) : 4.0f * (0.25f - fabsf(value - 0.25f)));
