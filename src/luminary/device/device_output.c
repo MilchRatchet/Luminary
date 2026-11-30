@@ -126,25 +126,7 @@ LuminaryResult device_output_set_camera_params(DeviceOutput* output, const Camer
 LuminaryResult device_output_add_request(DeviceOutput* output, OutputRequestProperties props) {
   __CHECK_NULL_ARGUMENT(output);
 
-  DeviceOutputRequest output_request;
-
-  output_request.id     = output->next_output_request_id++;
-  output_request.queued = false;
-  __FAILURE_HANDLE(
-    device_malloc_staging(&output_request.buffer, sizeof(ARGB8) * props.width * props.height, DEVICE_MEMORY_STAGING_FLAG_NONE));
-  __FAILURE_HANDLE(vault_object_create(&output_request.buffer_object));
-  output_request.props = props;
-
-  __FAILURE_HANDLE_LOCK_CRITICAL();
-  __FAILURE_HANDLE(vault_object_lock(output_request.buffer_object));
-
-  __FAILURE_HANDLE_CRITICAL(vault_object_set(output_request.buffer_object, 0, output_request.buffer));
-
-  __FAILURE_HANDLE_UNLOCK_CRITICAL();
-  __FAILURE_HANDLE(vault_object_unlock(output_request.buffer_object));
-
-  __FAILURE_HANDLE_CHECK_CRITICAL();
-
+  DeviceOutputRequest output_request = {.id = output->next_output_request_id++, .props = props};
   __FAILURE_HANDLE(array_push(&output->output_requests, &output_request));
 
   __FAILURE_HANDLE(_device_output_allocate_device_buffer(output, props.width, props.height));
@@ -170,8 +152,12 @@ LuminaryResult device_output_retire_request(DeviceOutput* output, uint64_t reque
     return LUMINARY_SUCCESS;
 
   DeviceOutputRequest* request = output->output_requests + request_index;
-  __FAILURE_HANDLE(vault_object_destroy(&request->buffer_object));
-  __FAILURE_HANDLE(device_free_staging(&request->buffer));
+  if (request->buffer_object) {
+    __FAILURE_HANDLE(vault_object_destroy(&request->buffer_object));
+  }
+  if (request->buffer) {
+    __FAILURE_HANDLE(device_free_staging(&request->buffer));
+  }
 
   for (uint32_t index = request_index; index + 1 < num_output_requests; index++)
     output->output_requests[index] = output->output_requests[index + 1];
@@ -230,6 +216,24 @@ static bool _device_output_request_needs_queueing(DeviceOutputRequest* request, 
     return false;
 
   return true;
+}
+
+static LuminaryResult _device_output_allocate_request_buffer(DeviceOutputRequest* request) {
+  const size_t size = sizeof(ARGB8) * request->props.width * request->props.height;
+  __FAILURE_HANDLE(device_malloc_staging(&request->buffer, size, DEVICE_MEMORY_STAGING_FLAG_NONE));
+  __FAILURE_HANDLE(vault_object_create(&request->buffer_object));
+
+  __FAILURE_HANDLE_LOCK_CRITICAL();
+  __FAILURE_HANDLE(vault_object_lock(request->buffer_object));
+
+  __FAILURE_HANDLE_CRITICAL(vault_object_set(request->buffer_object, 0, request->buffer));
+
+  __FAILURE_HANDLE_UNLOCK_CRITICAL();
+  __FAILURE_HANDLE(vault_object_unlock(request->buffer_object));
+
+  __FAILURE_HANDLE_CHECK_CRITICAL();
+
+  return LUMINARY_SUCCESS;
 }
 
 LuminaryResult device_output_will_output(DeviceOutput* output, uint32_t sample_count, bool* does_output) {
@@ -299,6 +303,8 @@ LuminaryResult device_output_generate_output(DeviceOutput* output, Device* devic
     if (_device_output_request_needs_queueing(output_request, frame.sample_count) == false)
       continue;
 
+    __FAILURE_HANDLE(_device_output_allocate_request_buffer(output_request));
+
     DeviceOutputCallbackData* data;
     __FAILURE_HANDLE(host_malloc(&data, sizeof(DeviceOutputCallbackData)));
 
@@ -353,13 +359,18 @@ LuminaryResult device_output_destroy(DeviceOutput** output) {
   __FAILURE_HANDLE(array_get_num_elements((*output)->output_requests, &num_output_requests));
 
   for (uint32_t output_request_id = 0; output_request_id < num_output_requests; output_request_id++) {
-    __FAILURE_HANDLE(vault_object_reset((*output)->output_requests[output_request_id].buffer_object));
-
-    if ((*output)->output_requests[output_request_id].buffer) {
-      __FAILURE_HANDLE(device_free_staging(&(*output)->output_requests[output_request_id].buffer));
+    DeviceOutputRequest* request = (*output)->output_requests + output_request_id;
+    if (request->buffer_object) {
+      __FAILURE_HANDLE(vault_object_reset(request->buffer_object));
     }
 
-    __FAILURE_HANDLE(vault_object_destroy(&(*output)->output_requests[output_request_id].buffer_object));
+    if (request->buffer) {
+      __FAILURE_HANDLE(device_free_staging(&request->buffer));
+    }
+
+    if (request->buffer_object) {
+      __FAILURE_HANDLE(vault_object_destroy(&request->buffer_object));
+    }
   }
 
   CUDA_FAILURE_HANDLE(cuEventDestroy((*output)->event_output_callback));
