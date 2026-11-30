@@ -36,6 +36,4 @@ LuminaryResult path_copy(Path** path, const Path* src_path);
  */
 LuminaryResult path_extend(Path** path, const Path* src_path, const char* extension);
 
-LuminaryResult path_get_absolute(const char* path, char* absolute_path, size_t absolute_path_size);
-
 #endif /* LUMINARY_INTERNAL_PATH_H */

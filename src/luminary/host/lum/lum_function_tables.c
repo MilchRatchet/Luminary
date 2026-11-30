@@ -368,29 +368,21 @@ static LuminaryResult _lum_function_load_texture(LumVirtualMachine* vm, const Lu
   const char* resolved_path;
   __FAILURE_HANDLE(luminary_path_apply(texture_path, name, &resolved_path));
 
-  char tex_file_path[PATH_BUFFER_SIZE];
-  __FAILURE_HANDLE(path_get_absolute(resolved_path, tex_file_path, sizeof(tex_file_path)));
-  __FAILURE_HANDLE(luminary_path_destroy(&texture_path));
+  __FAILURE_HANDLE(array_get_num_elements(vm->host->textures, &id));
 
-  if (strcmp(name, tex_file_path) != 0)
-    __FAILURE_HANDLE(dictionary_find_by_name(vm->host->texture_name_dict, tex_file_path, &id, &found));
-
-  if (found == false) {
-    __FAILURE_HANDLE(array_get_num_elements(vm->host->textures, &id));
-
-    if (id >= TEXTURE_ID_INVALID) {
-      __RETURN_ERROR(LUMINARY_ERROR_API_EXCEPTION, "Too many textures.");
-    }
-
-    Texture* tex;
-    __FAILURE_HANDLE(texture_create(&tex));
-
-    tex->mipmap = TEXTURE_MIPMAP_MODE_GENERATE;
-
-    __FAILURE_HANDLE(texture_load_async(tex, vm->work_queue, tex_file_path));
-    __FAILURE_HANDLE(array_push(&vm->host->textures, &tex));
-    __FAILURE_HANDLE(dictionary_add_entry(vm->host->texture_name_dict, id, tex_file_path));
+  if (id >= TEXTURE_ID_INVALID) {
+    __RETURN_ERROR(LUMINARY_ERROR_API_EXCEPTION, "Too many textures.");
   }
+
+  Texture* tex;
+  __FAILURE_HANDLE(texture_create(&tex));
+
+  tex->mipmap = TEXTURE_MIPMAP_MODE_GENERATE;
+
+  __FAILURE_HANDLE(texture_load_async(tex, vm->work_queue, resolved_path));
+  __FAILURE_HANDLE(luminary_path_destroy(&texture_path));
+  __FAILURE_HANDLE(array_push(&vm->host->textures, &tex));
+  __FAILURE_HANDLE(dictionary_add_entry(vm->host->texture_name_dict, id, name));
 
   dst->id = id;
 

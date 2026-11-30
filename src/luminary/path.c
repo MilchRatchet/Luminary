@@ -1,11 +1,5 @@
 #include <string.h>
 
-#if defined(WIN32)
-#include <stdlib.h>
-#else
-#include <unistd.h>
-#endif
-
 #include "internal_error.h"
 #include "internal_path.h"
 
@@ -338,37 +332,6 @@ LuminaryResult luminary_path_apply(Path* path, const char* override, const char*
   }
 
   *string = path->output;
-
-  return LUMINARY_SUCCESS;
-}
-
-LuminaryResult path_get_absolute(const char* path, char* absolute_path, size_t absolute_path_size) {
-  __CHECK_NULL_ARGUMENT(path);
-  __CHECK_NULL_ARGUMENT(absolute_path);
-
-#if defined(WIN32)
-  if (_fullpath(absolute_path, path, absolute_path_size) == (char*) 0) {
-    __RETURN_ERROR(LUMINARY_ERROR_C_STD, "Failed to resolve path '%s'.", path);
-  }
-#else
-  size_t offset = 0;
-  if (path[0] != '/') {
-    if (getcwd(absolute_path, absolute_path_size) == (char*) 0) {
-      __RETURN_ERROR(LUMINARY_ERROR_C_STD, "Failed to get the working directory for path '%s'.", path);
-    }
-    offset = strlen(absolute_path);
-  }
-
-  const bool needs_separator = offset > 0 && absolute_path[offset - 1] != '/';
-  const size_t path_length   = strlen(path);
-  if (offset + needs_separator + path_length >= absolute_path_size) {
-    __RETURN_ERROR(LUMINARY_ERROR_OUT_OF_MEMORY, "Absolute path exceeds path buffer size.");
-  }
-
-  if (needs_separator)
-    absolute_path[offset++] = '/';
-  memcpy(absolute_path + offset, path, path_length + 1);
-#endif
 
   return LUMINARY_SUCCESS;
 }
