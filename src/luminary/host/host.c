@@ -312,19 +312,25 @@ LuminaryResult host_add_meshes(Host* host, ARRAY Mesh** meshes, Dictionary* mesh
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult host_add_textures(Host* host, ARRAY Texture** textures, Dictionary* texture_name_dict) {
+LuminaryResult host_add_textures(Host* host, ARRAY Texture** textures, Dictionary* texture_name_dict, uint32_t* texture_offset) {
   __CHECK_NULL_ARGUMENT(host);
   __CHECK_NULL_ARGUMENT(textures);
   __CHECK_NULL_ARGUMENT(texture_name_dict);
+  __CHECK_NULL_ARGUMENT(texture_offset);
 
   uint32_t num_added_textures;
   __FAILURE_HANDLE(array_get_num_elements(textures, &num_added_textures));
 
+  uint32_t num_textures_before;
+  __FAILURE_HANDLE(array_get_num_elements(host->textures, &num_textures_before));
+  *texture_offset = num_textures_before;
+
   if (num_added_textures == 0)
     return LUMINARY_SUCCESS;
 
-  uint32_t num_textures_before;
-  __FAILURE_HANDLE(array_get_num_elements(host->textures, &num_textures_before));
+  if (num_textures_before >= TEXTURE_ID_INVALID || num_added_textures > TEXTURE_ID_INVALID - num_textures_before) {
+    __RETURN_ERROR(LUMINARY_ERROR_API_EXCEPTION, "Too many textures.");
+  }
 
   __FAILURE_HANDLE(array_append(&host->textures, textures));
   __FAILURE_HANDLE(dictionary_move_entries(host->texture_name_dict, texture_name_dict, num_textures_before));

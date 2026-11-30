@@ -48,6 +48,10 @@ LuminaryResult lum_compatibility_host_init(LumCompatibilityHost* host, uint32_t 
   return LUMINARY_SUCCESS;
 }
 
+static uint16_t _lum_compatibility_host_rebase_texture(uint16_t texture_id, uint32_t texture_offset) {
+  return (texture_id == TEXTURE_ID_INVALID) ? TEXTURE_ID_INVALID : (uint16_t) (texture_offset + texture_id);
+}
+
 LuminaryResult lum_compatibility_host_apply(LumCompatibilityHost* host, LuminaryHost* dst_host) {
   __CHECK_NULL_ARGUMENT(host);
   __CHECK_NULL_ARGUMENT(dst_host);
@@ -81,7 +85,9 @@ LuminaryResult lum_compatibility_host_apply(LumCompatibilityHost* host, Luminary
   __FAILURE_HANDLE(luminary_host_set_particles(dst_host, &particles));
 
   __FAILURE_HANDLE(host_add_meshes(dst_host, host->meshes, host->mesh_name_dict));
-  __FAILURE_HANDLE(host_add_textures(dst_host, host->textures, host->texture_name_dict));
+
+  uint32_t texture_offset;
+  __FAILURE_HANDLE(host_add_textures(dst_host, host->textures, host->texture_name_dict, &texture_offset));
 
   uint32_t material_count;
   __FAILURE_HANDLE(array_get_num_elements(host->materials, &material_count));
@@ -89,6 +95,12 @@ LuminaryResult lum_compatibility_host_apply(LumCompatibilityHost* host, Luminary
   for (uint32_t material_id = 0; material_id < material_count; material_id++) {
     LuminaryMaterial material;
     __FAILURE_HANDLE(lum_builtin_material_convert(host->materials + material_id, &material, host->version));
+
+    material.albedo_tex    = _lum_compatibility_host_rebase_texture(material.albedo_tex, texture_offset);
+    material.luminance_tex = _lum_compatibility_host_rebase_texture(material.luminance_tex, texture_offset);
+    material.roughness_tex = _lum_compatibility_host_rebase_texture(material.roughness_tex, texture_offset);
+    material.metallic_tex  = _lum_compatibility_host_rebase_texture(material.metallic_tex, texture_offset);
+    material.normal_tex    = _lum_compatibility_host_rebase_texture(material.normal_tex, texture_offset);
 
     bool material_name_found;
     const char* material_name;

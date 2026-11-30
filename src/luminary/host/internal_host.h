@@ -44,6 +44,6 @@ LuminaryResult host_queue_output_copy_from_device(Host* host, OutputDescriptor d
 LuminaryResult host_load_obj_file(Host* host, Path* path, WavefrontArguments* wavefront_args);
 LuminaryResult host_update_scene(Host* host);
 LuminaryResult host_add_meshes(Host* host, ARRAY Mesh** meshes, Dictionary* mesh_name_dict);
-LuminaryResult host_add_textures(Host* host, ARRAY Texture** textures, Dictionary* texture_name_dict);
+LuminaryResult host_add_textures(Host* host, ARRAY Texture** textures, Dictionary* texture_name_dict, uint32_t* texture_offset);
 
 #endif /* LUMINARY_INTERNAL_HOST_H */
