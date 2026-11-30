@@ -291,7 +291,7 @@ static LuminaryResult _path_apply_override(Path* path, const char* override) {
   if (!path->working_dir || !path->file_path || !path->output || path->is_empty) {
     path->output_memory_available = PATH_BUFFER_SIZE;
 
-    if (override_len > path->output_memory_available) {
+    if (override_len >= path->output_memory_available) {
       __RETURN_ERROR(LUMINARY_ERROR_OUT_OF_MEMORY, "Override path exceeded path buffer size. Override length is %llu.", override_len);
     }
 
@@ -301,7 +301,7 @@ static LuminaryResult _path_apply_override(Path* path, const char* override) {
     return LUMINARY_SUCCESS;
   }
 
-  if (override_len > path->output_memory_available) {
+  if (override_len >= path->output_memory_available) {
     __RETURN_ERROR(LUMINARY_ERROR_OUT_OF_MEMORY, "Override path exceeded path buffer size. Override length is %llu.", override_len);
   }
 
