@@ -365,8 +365,12 @@ static LuminaryResult _lum_function_load_texture(LumVirtualMachine* vm, const Lu
   Path* texture_path;
   __FAILURE_HANDLE(path_copy(&texture_path, vm->working_directory));
 
-  const char* tex_file_path;
-  __FAILURE_HANDLE(luminary_path_apply(texture_path, name, &tex_file_path));
+  const char* resolved_path;
+  __FAILURE_HANDLE(luminary_path_apply(texture_path, name, &resolved_path));
+
+  char tex_file_path[PATH_BUFFER_SIZE];
+  __FAILURE_HANDLE(path_get_absolute(resolved_path, tex_file_path, sizeof(tex_file_path)));
+  __FAILURE_HANDLE(luminary_path_destroy(&texture_path));
 
   if (strcmp(name, tex_file_path) != 0)
     __FAILURE_HANDLE(dictionary_find_by_name(vm->host->texture_name_dict, tex_file_path, &id, &found));
@@ -387,8 +391,6 @@ static LuminaryResult _lum_function_load_texture(LumVirtualMachine* vm, const Lu
     __FAILURE_HANDLE(array_push(&vm->host->textures, &tex));
     __FAILURE_HANDLE(dictionary_add_entry(vm->host->texture_name_dict, id, tex_file_path));
   }
-
-  __FAILURE_HANDLE(luminary_path_destroy(&texture_path));
 
   dst->id = id;
 

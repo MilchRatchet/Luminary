@@ -3,6 +3,8 @@
 
 #include "utils.h"
 
+#define PATH_BUFFER_SIZE (1u << 14)
+
 struct LuminaryPath {
   uint16_t working_dir_len;
   uint16_t file_path_len;
@@ -33,5 +35,7 @@ LuminaryResult path_copy(Path** path, const Path* src_path);
  * @param entension String that defines the
  */
 LuminaryResult path_extend(Path** path, const Path* src_path, const char* extension);
+
+LuminaryResult path_get_absolute(const char* path, char* absolute_path, size_t absolute_path_size);
 
 #endif /* LUMINARY_INTERNAL_PATH_H */
