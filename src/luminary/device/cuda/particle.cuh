@@ -64,13 +64,9 @@ LUMINARY_KERNEL void particle_process_tasks() {
 
     uint32_t new_state = flags;
 
-    new_state &= ~STATE_FLAG_DELTA_PATH;
-
-    if (device.particles.type == LUMINARY_PARTICLE_TYPE_RAIN) {
-      new_state |= STATE_FLAG_CAMERA_DIRECTION;
-    }
-    else {
+    if (device.particles.type != LUMINARY_PARTICLE_TYPE_RAIN) {
       new_state &= ~STATE_FLAG_CAMERA_DIRECTION;
+      new_state &= ~STATE_FLAG_DELTA_PATH;
     }
 
     if (russian_roulette_apply(task.path_id, flags, bounce_info.weight) == false)
