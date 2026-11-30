@@ -37,8 +37,9 @@ struct DeviceOutput {
   uint32_t buffer_index;
   DEVICE ARGB8* device_buffer;
   CUhostFn registered_callback_func;
+  DeviceCommonCallbackData callback_common;
   DeviceOutputCallbackData callback_data[DEVICE_OUTPUT_CALLBACK_COUNT];
-  CUevent event_output_callback[DEVICE_OUTPUT_CALLBACK_COUNT];
+  CUevent event_output_callback;
   uint32_t callback_index;
   uint64_t next_output_request_id;
   ARRAY DeviceOutputRequest* output_requests;

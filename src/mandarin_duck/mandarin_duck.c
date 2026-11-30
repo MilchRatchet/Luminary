@@ -59,16 +59,16 @@ static void _mandarin_duck_handle_file_drop(MandarinDuck* duck, LuminaryHost* ho
 }
 
 static void _mandarin_duck_queue_benchmark_output(MandarinDuck* duck, LuminaryOutputRequestProperties properties) {
-  LuminaryOutputPromiseHandle handle;
-  LUM_FAILURE_HANDLE(luminary_host_request_output(duck->host, properties, &handle));
-  LUM_FAILURE_HANDLE(array_push(&duck->benchmark_output_promises, &handle));
+  MandarinDuckBenchmarkOutput output = {.sample_count = properties.sample_count};
+  LUM_FAILURE_HANDLE(luminary_host_request_output(duck->host, properties, &output.promise_handle));
+  LUM_FAILURE_HANDLE(array_push(&duck->benchmark_outputs, &output));
 }
 
 static void _mandarin_duck_queue_benchmark_outputs(MandarinDuck* duck, uint32_t num_outputs) {
   LuminaryRendererSettings renderer_settings;
   LUM_FAILURE_HANDLE(luminary_host_get_settings(duck->host, &renderer_settings));
 
-  LUM_FAILURE_HANDLE(array_create(&duck->benchmark_output_promises, sizeof(LuminaryOutputPromiseHandle), num_outputs));
+  LUM_FAILURE_HANDLE(array_create(&duck->benchmark_outputs, sizeof(MandarinDuckBenchmarkOutput), num_outputs));
 
   const uint32_t max_sample_count            = 1u << num_outputs;
   const uint32_t num_exponential_outputs     = (num_outputs < 5) ? num_outputs : 5;
@@ -218,7 +218,7 @@ static void _mandarin_duck_save_benchmark_outputs(MandarinDuck* duck) {
     crash_message("Failed to open file %s", render_times_file_path);
 
   uint32_t num_benchmark_outputs;
-  LUM_FAILURE_HANDLE(array_get_num_elements(duck->benchmark_output_promises, &num_benchmark_outputs));
+  LUM_FAILURE_HANDLE(array_get_num_elements(duck->benchmark_outputs, &num_benchmark_outputs));
 
   uint32_t obtained_outputs = 0;
 
@@ -238,13 +238,13 @@ static void _mandarin_duck_save_benchmark_outputs(MandarinDuck* duck) {
     }
 
     for (uint32_t output_id = 0; output_id < num_benchmark_outputs; output_id++) {
-      LuminaryOutputPromiseHandle promise_handle = duck->benchmark_output_promises[output_id];
+      MandarinDuckBenchmarkOutput* output = duck->benchmark_outputs + output_id;
 
-      if (promise_handle == LUMINARY_OUTPUT_HANDLE_INVALID)
+      if (output->promise_handle == LUMINARY_OUTPUT_HANDLE_INVALID)
         continue;
 
       LuminaryOutputHandle output_handle;
-      LUM_FAILURE_HANDLE(luminary_host_try_await_output(duck->host, promise_handle, &output_handle));
+      LUM_FAILURE_HANDLE(luminary_host_try_await_output(duck->host, output->promise_handle, &output_handle));
 
       if (output_handle == LUMINARY_OUTPUT_HANDLE_INVALID)
         continue;
@@ -252,7 +252,14 @@ static void _mandarin_duck_save_benchmark_outputs(MandarinDuck* duck) {
       LuminaryImage output_image;
       LUM_FAILURE_HANDLE(luminary_host_get_image(duck->host, output_handle, &output_image))
 
-      info_message("[%07.1fs] %05u Samples", output_image.meta_data.time, output_image.meta_data.sample_count);
+      if (output_image.meta_data.sample_count == output->sample_count) {
+        info_message("[%07.1fs] %05u Samples", output_image.meta_data.time, output_image.meta_data.sample_count);
+      }
+      else {
+        info_message(
+          "[%07.1fs] %05u Samples (checkpoint %05u)", output_image.meta_data.time, output_image.meta_data.sample_count,
+          output->sample_count);
+      }
       obtained_outputs++;
 
       LuminaryPath* image_path;
@@ -260,7 +267,7 @@ static void _mandarin_duck_save_benchmark_outputs(MandarinDuck* duck) {
 
       char string[4096];
       const int image_path_length = snprintf(
-        string, sizeof(string), "%s/Bench-%05u-%s.%s", output_directory, output_image.meta_data.sample_count, duck->benchmark_name,
+        string, sizeof(string), "%s/Bench-%05u-%s.%s", output_directory, output->sample_count, duck->benchmark_name,
         luminary_strings_image_file_format[format]);
       if (image_path_length < 0 || (size_t) image_path_length >= sizeof(string))
         crash_message("Benchmark image path is too long.");
@@ -289,7 +296,7 @@ static void _mandarin_duck_save_benchmark_outputs(MandarinDuck* duck) {
       node->next         = active_promises;
       active_promises    = node;
 
-      duck->benchmark_output_promises[output_id] = LUMINARY_OUTPUT_HANDLE_INVALID;
+      output->promise_handle = LUMINARY_OUTPUT_HANDLE_INVALID;
     }
   }
 
@@ -299,7 +306,7 @@ static void _mandarin_duck_save_benchmark_outputs(MandarinDuck* duck) {
 }
 
 static void _mandarin_duck_run_mode_cli(MandarinDuck* duck) {
-  if (duck->benchmark_output_promises != NULL) {
+  if (duck->benchmark_outputs != NULL) {
     LUM_FAILURE_HANDLE(luminary_host_start_new_render(duck->host));
     _mandarin_duck_save_benchmark_outputs(duck);
     return;
@@ -372,8 +379,8 @@ void mandarin_duck_destroy(MandarinDuck** duck) {
     display_destroy(&(*duck)->display);
   }
 
-  if ((*duck)->benchmark_output_promises) {
-    LUM_FAILURE_HANDLE(array_destroy(&(*duck)->benchmark_output_promises));
+  if ((*duck)->benchmark_outputs) {
+    LUM_FAILURE_HANDLE(array_destroy(&(*duck)->benchmark_outputs));
   }
 
   LUM_FAILURE_HANDLE(host_free(duck));

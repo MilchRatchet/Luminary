@@ -229,6 +229,10 @@ static LuminaryResult _device_manager_handle_device_output_clear_work(DeviceMana
     __FAILURE_HANDLE(vault_handle_destroy(&data->descriptor.data_handle));
   }
 
+  if (data->descriptor.is_recurring_output == false) {
+    __FAILURE_HANDLE(host_free(&data));
+  }
+
   return LUMINARY_SUCCESS;
 }
 

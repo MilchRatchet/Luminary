@@ -14,13 +14,10 @@ LuminaryResult device_output_create(DeviceOutput** output) {
 
   CUDA_FAILURE_HANDLE(cuEventCreate(&(*output)->event_output_ready, CU_EVENT_DISABLE_TIMING));
   CUDA_FAILURE_HANDLE(cuEventCreate(&(*output)->event_output_finished, CU_EVENT_DISABLE_TIMING));
+  CUDA_FAILURE_HANDLE(cuEventCreate(&(*output)->event_output_callback, CU_EVENT_DISABLE_TIMING));
 
   for (uint32_t buffer_id = 0; buffer_id < DEVICE_OUTPUT_BUFFER_COUNT; buffer_id++) {
     __FAILURE_HANDLE(vault_object_create(&(*output)->buffer_objects[buffer_id]));
-  }
-
-  for (uint32_t callback_id = 0; callback_id < DEVICE_OUTPUT_CALLBACK_COUNT; callback_id++) {
-    CUDA_FAILURE_HANDLE(cuEventCreate(&(*output)->event_output_callback[callback_id], CU_EVENT_DISABLE_TIMING));
   }
 
   // Default properties
@@ -189,17 +186,13 @@ LuminaryResult device_output_register_callback(DeviceOutput* output, CUhostFn ca
   __CHECK_NULL_ARGUMENT(callback_func);
 
   output->registered_callback_func = callback_func;
-
-  for (uint32_t callback_index = 0; callback_index < DEVICE_OUTPUT_CALLBACK_COUNT; callback_index++) {
-    output->callback_data[callback_index].common.device_manager = data.device_manager;
-    output->callback_data[callback_index].common.device_index   = data.device_index;
-  }
+  output->callback_common          = data;
 
   return LUMINARY_SUCCESS;
 }
 
 static LuminaryResult _device_output_generate_output(
-  DeviceOutput* output, Device* device, DeviceOutputCallbackData* callback_data, CUevent callback_event, uint32_t undersampling) {
+  DeviceOutput* output, Device* device, DeviceOutputCallbackData* callback_data, uint32_t undersampling) {
   __CHECK_NULL_ARGUMENT(output);
   __CHECK_NULL_ARGUMENT(device);
 
@@ -222,8 +215,8 @@ static LuminaryResult _device_output_generate_output(
 
   __FAILURE_HANDLE(device_download(dst_buffer, output->device_buffer, 0, width * height * sizeof(ARGB8), device->stream_output));
 
-  CUDA_FAILURE_HANDLE(cuEventRecord(callback_event, device->stream_output));
-  CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_callbacks, callback_event, CU_EVENT_WAIT_DEFAULT));
+  CUDA_FAILURE_HANDLE(cuEventRecord(output->event_output_callback, device->stream_output));
+  CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_callbacks, output->event_output_callback, CU_EVENT_WAIT_DEFAULT));
   CUDA_FAILURE_HANDLE(cuLaunchHostFunc(device->stream_callbacks, output->registered_callback_func, (void*) callback_data));
 
   return LUMINARY_SUCCESS;
@@ -233,7 +226,7 @@ static bool _device_output_request_needs_queueing(DeviceOutputRequest* request, 
   if (request->queued)
     return false;
 
-  if ((request->props.sample_count > 0) && request->props.sample_count != current_sample_count)
+  if (current_sample_count < request->props.sample_count)
     return false;
 
   return true;
@@ -278,6 +271,7 @@ LuminaryResult device_output_generate_output(DeviceOutput* output, Device* devic
 
     DeviceOutputCallbackData* data = output->callback_data + output->callback_index;
 
+    data->common                               = output->callback_common;
     data->render_event_id                      = frame.render_event_id;
     data->descriptor.is_recurring_output       = true;
     data->descriptor.device_index              = data->common.device_index;
@@ -289,9 +283,7 @@ LuminaryResult device_output_generate_output(DeviceOutput* output, Device* devic
 
     __FAILURE_HANDLE(vault_handle_create(&data->descriptor.data_handle, output->buffer_objects[output->buffer_index]));
 
-    CUevent event_output_callback = output->event_output_callback[output->callback_index];
-
-    __FAILURE_HANDLE(_device_output_generate_output(output, device, data, event_output_callback, frame.undersampling));
+    __FAILURE_HANDLE(_device_output_generate_output(output, device, data, frame.undersampling));
 
     output->buffer_index   = (output->buffer_index + 1) % DEVICE_OUTPUT_BUFFER_COUNT;
     output->callback_index = (output->callback_index + 1) % DEVICE_OUTPUT_CALLBACK_COUNT;
@@ -307,8 +299,10 @@ LuminaryResult device_output_generate_output(DeviceOutput* output, Device* devic
     if (_device_output_request_needs_queueing(output_request, frame.sample_count) == false)
       continue;
 
-    DeviceOutputCallbackData* data = output->callback_data + output->callback_index;
+    DeviceOutputCallbackData* data;
+    __FAILURE_HANDLE(host_malloc(&data, sizeof(DeviceOutputCallbackData)));
 
+    data->common                               = output->callback_common;
     data->render_event_id                      = frame.render_event_id;
     data->descriptor.is_recurring_output       = false;
     data->descriptor.device_index              = data->common.device_index;
@@ -320,11 +314,7 @@ LuminaryResult device_output_generate_output(DeviceOutput* output, Device* devic
 
     __FAILURE_HANDLE(vault_handle_create(&data->descriptor.data_handle, output_request->buffer_object));
 
-    CUevent event_output_callback = output->event_output_callback[output->callback_index];
-
-    __FAILURE_HANDLE(_device_output_generate_output(output, device, data, event_output_callback, frame.undersampling));
-
-    output->callback_index = (output->callback_index + 1) % DEVICE_OUTPUT_CALLBACK_COUNT;
+    __FAILURE_HANDLE(_device_output_generate_output(output, device, data, frame.undersampling));
 
     output_request->queued = true;
   }
@@ -372,10 +362,7 @@ LuminaryResult device_output_destroy(DeviceOutput** output) {
     __FAILURE_HANDLE(vault_object_destroy(&(*output)->output_requests[output_request_id].buffer_object));
   }
 
-  for (uint32_t callback_id = 0; callback_id < DEVICE_OUTPUT_CALLBACK_COUNT; callback_id++) {
-    CUDA_FAILURE_HANDLE(cuEventDestroy((*output)->event_output_callback[callback_id]));
-  }
-
+  CUDA_FAILURE_HANDLE(cuEventDestroy((*output)->event_output_callback));
   CUDA_FAILURE_HANDLE(cuEventDestroy((*output)->event_output_ready));
   CUDA_FAILURE_HANDLE(cuEventDestroy((*output)->event_output_finished));
 

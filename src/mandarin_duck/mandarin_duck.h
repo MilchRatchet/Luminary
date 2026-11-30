@@ -18,12 +18,17 @@ struct MandarinDuckCreateInfo {
   LuminaryImageFileFormat cli_format;
 } typedef MandarinDuckCreateInfo;
 
+struct MandarinDuckBenchmarkOutput {
+  LuminaryOutputPromiseHandle promise_handle;
+  uint32_t sample_count;
+} typedef MandarinDuckBenchmarkOutput;
+
 struct MandarinDuck {
   MandarinDuckMode mode;
   LuminaryHost* host;
   Display* display;
   const char* output_directory;
-  LuminaryOutputPromiseHandle* benchmark_output_promises;
+  MandarinDuckBenchmarkOutput* benchmark_outputs;
   const char* benchmark_name;
   uint32_t cli_samples;
   LuminaryImageFileFormat cli_format;
