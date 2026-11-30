@@ -599,6 +599,7 @@ static LuminaryResult _device_manager_set_output_properties_queue_work(
 
 struct DeviceManagerAddOutputRequestArgs {
   OutputRequestProperties props;
+  uint32_t promise_handle;
 } typedef DeviceManagerAddOutputRequestArgs;
 
 struct DeviceManagerCompleteOutputRequestArgs {
@@ -645,7 +646,7 @@ static LuminaryResult _device_manager_add_output_request_queue_work(
 
   Device* device = device_manager->devices[device_manager->main_device_index];
 
-  __FAILURE_HANDLE(device_add_output_request(device, args->props));
+  __FAILURE_HANDLE(device_add_output_request(device, args->props, args->promise_handle));
 
   return LUMINARY_SUCCESS;
 }
@@ -1076,13 +1077,15 @@ LuminaryResult device_manager_set_output_properties(DeviceManager* device_manage
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult device_manager_add_output_request(DeviceManager* device_manager, OutputRequestProperties properties) {
+LuminaryResult device_manager_add_output_request(
+  DeviceManager* device_manager, OutputRequestProperties properties, uint32_t promise_handle) {
   __CHECK_NULL_ARGUMENT(device_manager);
 
   DeviceManagerAddOutputRequestArgs* args;
   __FAILURE_HANDLE(ringbuffer_allocate_entry(device_manager->ringbuffer, sizeof(DeviceManagerAddOutputRequestArgs), (void**) &args));
 
-  args->props = properties;
+  args->props          = properties;
+  args->promise_handle = promise_handle;
 
   QueueEntry entry;
   memset(&entry, 0, sizeof(QueueEntry));

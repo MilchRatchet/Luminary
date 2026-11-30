@@ -13,6 +13,7 @@ struct Device typedef Device;
 
 struct DeviceOutputRequest {
   uint64_t id;
+  uint32_t promise_handle;
   bool queued;
   STAGING void* buffer;
   VaultObject* buffer_object;
@@ -50,7 +51,7 @@ DEVICE_CTX_FUNC LuminaryResult device_output_create(DeviceOutput** output);
 LuminaryResult device_output_get_recurring_enabled(DeviceOutput* output, bool* recurring_enabled);
 DEVICE_CTX_FUNC LuminaryResult device_output_set_properties(DeviceOutput* output, LuminaryOutputProperties properties);
 DEVICE_CTX_FUNC LuminaryResult device_output_set_camera_params(DeviceOutput* output, const Camera* camera);
-DEVICE_CTX_FUNC LuminaryResult device_output_add_request(DeviceOutput* output, OutputRequestProperties props);
+DEVICE_CTX_FUNC LuminaryResult device_output_add_request(DeviceOutput* output, OutputRequestProperties props, uint32_t promise_handle);
 DEVICE_CTX_FUNC LuminaryResult device_output_retire_request(DeviceOutput* output, uint64_t request_id);
 DEVICE_CTX_FUNC LuminaryResult device_output_register_callback(DeviceOutput* output, CUhostFn callback_func, DeviceCommonCallbackData data);
 LuminaryResult device_output_will_output(DeviceOutput* output, uint32_t sample_count, bool* does_output);

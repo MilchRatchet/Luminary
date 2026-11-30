@@ -46,7 +46,7 @@ LuminaryResult output_handler_set_properties(OutputHandler* output, OutputProper
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult output_handler_add_request(OutputHandler* output, OutputRequestProperties properties, uint32_t* promise_handle) {
+LuminaryResult output_handler_add_request(OutputHandler* output, uint32_t* promise_handle) {
   __CHECK_NULL_ARGUMENT(output);
   __CHECK_NULL_ARGUMENT(promise_handle);
 
@@ -79,7 +79,6 @@ LuminaryResult output_handler_add_request(OutputHandler* output, OutputRequestPr
 
   OutputPromise* promise = output->promises + selected_handle;
   promise->pending       = true;
-  promise->properties    = properties;
   promise->handle        = OUTPUT_HANDLE_INVALID;
 
   *promise_handle = selected_handle;
@@ -344,32 +343,18 @@ LuminaryResult output_handler_acquire_from_request_new(OutputHandler* output, Ou
   __FAILURE_HANDLE_LOCK_CRITICAL();
   __FAILURE_HANDLE_CRITICAL(mutex_lock(output->mutex));
 
-  uint32_t selected_promise_handle = OUTPUT_HANDLE_INVALID;
+  const uint32_t promise_handle = descriptor.promise_handle;
 
   uint32_t num_promises;
   __FAILURE_HANDLE_CRITICAL(array_get_num_elements(output->promises, &num_promises));
 
-  for (uint32_t promise_id = 0; promise_id < num_promises; promise_id++) {
-    OutputPromise* promise = output->promises + promise_id;
-
-    if (promise->pending == false)
-      continue;
-
-    if (promise->properties.width != descriptor.meta_data.width)
-      continue;
-
-    if (promise->properties.height != descriptor.meta_data.height)
-      continue;
-
-    if ((promise->properties.sample_count > 0) && promise->properties.sample_count != descriptor.meta_data.sample_count)
-      continue;
-
-    selected_promise_handle = promise_id;
-    break;
+  if (promise_handle >= num_promises) {
+    __RETURN_ERROR_CRITICAL(LUMINARY_ERROR_API_EXCEPTION, "Invalid output promise handle %u.", promise_handle);
   }
 
-  if (selected_promise_handle == OUTPUT_HANDLE_INVALID) {
-    __RETURN_ERROR_CRITICAL(LUMINARY_ERROR_API_EXCEPTION, "Tried to create an output for a request that has no promise.");
+  OutputPromise* promise = output->promises + promise_handle;
+  if (promise->pending == false || promise->handle != OUTPUT_HANDLE_INVALID) {
+    __RETURN_ERROR_CRITICAL(LUMINARY_ERROR_API_EXCEPTION, "Output promise %u is not waiting for an image.", promise_handle);
   }
 
   uint32_t num_outputs;
@@ -386,8 +371,6 @@ LuminaryResult output_handler_acquire_from_request_new(OutputHandler* output, Ou
 
     selected_handle = num_outputs;
   }
-
-  OutputPromise* promise = output->promises + selected_promise_handle;
 
   promise->handle = selected_handle;
 
@@ -411,7 +394,7 @@ LuminaryResult output_handler_acquire_from_request_new(OutputHandler* output, Ou
   selected_output->reference_count                = 1;
   selected_output->descriptor.is_recurring_output = descriptor.is_recurring_output;
   selected_output->descriptor.meta_data           = descriptor.meta_data;
-  selected_output->promise_reference              = selected_promise_handle;
+  selected_output->promise_reference              = promise_handle;
 
   *handle = selected_handle;
 

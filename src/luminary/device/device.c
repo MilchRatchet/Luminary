@@ -1360,14 +1360,14 @@ LuminaryResult device_update_output_camera_params(Device* device, const Camera* 
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult device_add_output_request(Device* device, OutputRequestProperties properties) {
+LuminaryResult device_add_output_request(Device* device, OutputRequestProperties properties, uint32_t promise_handle) {
   __CHECK_NULL_ARGUMENT(device);
 
   DEVICE_ASSERT_AVAILABLE
 
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
 
-  __FAILURE_HANDLE(device_output_add_request(device->context->output, properties));
+  __FAILURE_HANDLE(device_output_add_request(device->context->output, properties, promise_handle));
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 

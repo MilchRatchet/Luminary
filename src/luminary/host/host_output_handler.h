@@ -16,7 +16,6 @@ struct OutputObject {
 
 struct OutputPromise {
   bool pending;
-  OutputRequestProperties properties;
   uint32_t handle;
 } typedef OutputPromise;
 
@@ -30,7 +29,7 @@ struct OutputHandler {
 LuminaryResult output_handler_create(OutputHandler** output);
 LuminaryResult output_handler_get_properties(OutputHandler* output, OutputProperties* properties);
 LuminaryResult output_handler_set_properties(OutputHandler* output, OutputProperties properties);
-LuminaryResult output_handler_add_request(OutputHandler* output, OutputRequestProperties properties, uint32_t* promise_handle);
+LuminaryResult output_handler_add_request(OutputHandler* output, uint32_t* promise_handle);
 LuminaryResult output_handler_acquire_recurring(OutputHandler* output, uint32_t* handle);
 LuminaryResult output_handler_acquire(OutputHandler* output, uint32_t handle);
 LuminaryResult output_handler_release(OutputHandler* output, uint32_t handle);

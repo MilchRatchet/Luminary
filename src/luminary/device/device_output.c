@@ -123,10 +123,10 @@ LuminaryResult device_output_set_camera_params(DeviceOutput* output, const Camer
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult device_output_add_request(DeviceOutput* output, OutputRequestProperties props) {
+LuminaryResult device_output_add_request(DeviceOutput* output, OutputRequestProperties props, uint32_t promise_handle) {
   __CHECK_NULL_ARGUMENT(output);
 
-  DeviceOutputRequest output_request = {.id = output->next_output_request_id++, .props = props};
+  DeviceOutputRequest output_request = {.id = output->next_output_request_id++, .promise_handle = promise_handle, .props = props};
   __FAILURE_HANDLE(array_push(&output->output_requests, &output_request));
 
   __FAILURE_HANDLE(_device_output_allocate_device_buffer(output, props.width, props.height));
@@ -280,6 +280,7 @@ LuminaryResult device_output_generate_output(DeviceOutput* output, Device* devic
     data->descriptor.is_recurring_output       = true;
     data->descriptor.device_index              = data->common.device_index;
     data->descriptor.output_request_id         = 0;
+    data->descriptor.promise_handle            = LUMINARY_OUTPUT_HANDLE_INVALID;
     data->descriptor.meta_data.width           = output->width;
     data->descriptor.meta_data.height          = output->height;
     data->descriptor.meta_data.sample_count    = frame.sample_count;
@@ -313,6 +314,7 @@ LuminaryResult device_output_generate_output(DeviceOutput* output, Device* devic
     data->descriptor.is_recurring_output       = false;
     data->descriptor.device_index              = data->common.device_index;
     data->descriptor.output_request_id         = output_request->id;
+    data->descriptor.promise_handle            = output_request->promise_handle;
     data->descriptor.meta_data.width           = output_request->props.width;
     data->descriptor.meta_data.height          = output_request->props.height;
     data->descriptor.meta_data.sample_count    = frame.sample_count;

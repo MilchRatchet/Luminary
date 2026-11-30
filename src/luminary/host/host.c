@@ -168,6 +168,7 @@ static LuminaryResult _host_copy_output_clear_work(Host* host, OutputDescriptor*
 
 struct HostAddOutputRequestArgs {
   OutputRequestProperties props;
+  uint32_t promise_handle;
 } typedef HostAddOutputRequestArgs;
 
 static LuminaryResult _host_add_output_request_clear_work(Host* host, HostAddOutputRequestArgs* args) {
@@ -183,7 +184,7 @@ static LuminaryResult _host_add_output_request_queue_work(Host* host, HostAddOut
   __CHECK_NULL_ARGUMENT(host);
   __CHECK_NULL_ARGUMENT(args);
 
-  __FAILURE_HANDLE(device_manager_add_output_request(host->device_manager, args->props));
+  __FAILURE_HANDLE(device_manager_add_output_request(host->device_manager, args->props, args->promise_handle));
 
   return LUMINARY_SUCCESS;
 }
@@ -1185,12 +1186,13 @@ LuminaryResult luminary_host_request_output(Host* host, LuminaryOutputRequestPro
   __CHECK_NULL_ARGUMENT(host);
   __CHECK_NULL_ARGUMENT(handle);
 
-  __FAILURE_HANDLE(output_handler_add_request(host->output_handler, properties, handle));
+  __FAILURE_HANDLE(output_handler_add_request(host->output_handler, handle));
 
   HostAddOutputRequestArgs* args;
   __FAILURE_HANDLE(ringbuffer_allocate_entry(host->ringbuffer, sizeof(HostAddOutputRequestArgs), (void**) &args));
 
-  args->props = properties;
+  args->props          = properties;
+  args->promise_handle = *handle;
 
   QueueEntry entry;
   memset(&entry, 0, sizeof(QueueEntry));

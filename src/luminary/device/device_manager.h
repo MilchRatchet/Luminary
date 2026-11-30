@@ -45,7 +45,8 @@ LuminaryResult device_manager_create(DeviceManager** device_manager, Host* host,
 LuminaryResult device_manager_enable_device(DeviceManager* device_manager, uint32_t device_id, bool enable);
 LuminaryResult device_manager_update_scene(DeviceManager* device_manager);
 LuminaryResult device_manager_set_output_properties(DeviceManager* device_manager, LuminaryOutputProperties properties);
-LuminaryResult device_manager_add_output_request(DeviceManager* device_manager, OutputRequestProperties properties);
+LuminaryResult device_manager_add_output_request(
+  DeviceManager* device_manager, OutputRequestProperties properties, uint32_t promise_handle);
 LuminaryResult device_manager_complete_output_request(DeviceManager* device_manager, uint32_t device_index, uint64_t request_id);
 LuminaryResult device_manager_add_meshes(DeviceManager* device_manager, const Mesh** meshes, uint32_t num_meshes);
 LuminaryResult device_manager_add_textures(DeviceManager* device_manager, const Texture** textures, uint32_t num_textures);
