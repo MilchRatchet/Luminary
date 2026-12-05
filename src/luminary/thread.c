@@ -1,5 +1,6 @@
 #include "thread.h"
 
+#include <stdatomic.h>
 #include <threads.h>
 
 #include "host_local_memory.h"
@@ -10,7 +11,7 @@ struct ThreadMainArgs;
 struct Thread {
   thrd_t thread;
   struct ThreadMainArgs* main_args;
-  LuminaryResult result;
+  _Atomic LuminaryResult result;
   bool is_running;
 } typedef Thread;
 
@@ -29,7 +30,7 @@ LuminaryResult thread_create(Thread** _thread) {
   __FAILURE_HANDLE(host_malloc(&thread->main_args, sizeof(struct ThreadMainArgs)));
 
   thread->is_running = false;
-  thread->result     = LUMINARY_SUCCESS;
+  atomic_init(&thread->result, LUMINARY_SUCCESS);
 
   *_thread = thread;
 

@@ -495,10 +495,16 @@ void argument_parser_execute(ArgumentParser* parser, LuminaryHost* host, Argumen
       LUM_FAILURE_HANDLE(luminary_path_create(&lum_path));
       LUM_FAILURE_HANDLE(luminary_path_set_from_string(lum_path, input));
 
-      const LuminaryLoadLumFileArgs load_args = {.path = lum_path, .synchronous = parser->results.cli_mode};
-      LUM_FAILURE_HANDLE(luminary_host_load_lum_file(host, &load_args));
+      LuminaryPromise* promise = NULL;
+      LUM_FAILURE_HANDLE(luminary_host_load_lum_file(host, lum_path, parser->results.cli_mode ? &promise : NULL));
 
       LUM_FAILURE_HANDLE(luminary_path_destroy(&lum_path));
+
+      if (promise) {
+        const LuminaryResult load_result = luminary_promise_await(promise);
+        LUM_FAILURE_HANDLE(luminary_promise_release(&promise));
+        LUM_FAILURE_HANDLE(load_result);
+      }
     }
   }
 

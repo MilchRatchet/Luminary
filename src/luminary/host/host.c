@@ -2,7 +2,6 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
-#include <threads.h>
 
 #include "camera.h"
 #include "internal_error.h"
@@ -13,6 +12,7 @@
 #include "material.h"
 #include "mesh.h"
 #include "png.h"
+#include "promise.h"
 #include "wavefront.h"
 
 static _Atomic uint64_t _host_id_allocator_counter = 0;
@@ -63,9 +63,10 @@ static LuminaryResult _host_load_obj_file(Host* host, HostLoadObjArgs* args) {
   return LUMINARY_SUCCESS;
 }
 
-struct HostLoadLumArgs {
+struct HostLoadLumFileArgs {
   Path* path;
-} typedef HostLoadLumArgs;
+  Promise* completion;
+} typedef HostLoadLumFileArgs;
 
 static LuminaryResult _host_apply_lum_file(Host* host, Path* path) {
   LumFile* lum_file;
@@ -87,17 +88,23 @@ static LuminaryResult _host_apply_lum_file(Host* host, Path* path) {
   return LUMINARY_SUCCESS;
 }
 
-static LuminaryResult _host_load_lum_file(Host* host, HostLoadLumArgs* args) {
+static LuminaryResult _host_load_lum_file(Host* host, HostLoadLumFileArgs* args) {
   __CHECK_NULL_ARGUMENT(host);
   __CHECK_NULL_ARGUMENT(args);
 
-  __FAILURE_HANDLE(_host_apply_lum_file(host, args->path));
+  LuminaryResult result               = _host_apply_lum_file(host, args->path);
+  const LuminaryResult destroy_result = luminary_path_destroy(&args->path);
+  if (result == LUMINARY_SUCCESS)
+    result = destroy_result;
 
-  // Clean up
-  __FAILURE_HANDLE(luminary_path_destroy(&args->path));
-  __FAILURE_HANDLE(ringbuffer_release_entry(host->ringbuffer, sizeof(HostLoadLumArgs)));
+  if (args->completion) {
+    __FAILURE_HANDLE(promise_resolve(args->completion, result));
+    __FAILURE_HANDLE(luminary_promise_release(&args->completion));
+  }
 
-  return LUMINARY_SUCCESS;
+  __FAILURE_HANDLE(host_free(&args));
+
+  return result;
 }
 
 static LuminaryResult _host_propagate_scene_changes_queue_work(Host* host, void* args) {
@@ -650,28 +657,6 @@ static LuminaryResult _host_queue_load_obj_file(Host* host, Path* path, Wavefron
   return LUMINARY_SUCCESS;
 }
 
-static LuminaryResult _host_queue_load_lum_file(Host* host, Path* path) {
-  __CHECK_NULL_ARGUMENT(host);
-  __CHECK_NULL_ARGUMENT(path);
-
-  HostLoadLumArgs* args;
-  __FAILURE_HANDLE(ringbuffer_allocate_entry(host->ringbuffer, sizeof(HostLoadLumArgs), (void**) &args));
-
-  __FAILURE_HANDLE(path_copy(&args->path, path));
-
-  QueueEntry entry;
-  memset(&entry, 0, sizeof(QueueEntry));
-
-  entry.name       = "Loading Lum File";
-  entry.function   = (QueueEntryFunction) _host_load_lum_file;
-  entry.clear_func = (QueueEntryFunction) 0;
-  entry.args       = args;
-
-  __FAILURE_HANDLE(queue_push(host->work_queue, &entry));
-
-  return LUMINARY_SUCCESS;
-}
-
 LuminaryResult luminary_host_load_obj_file(Host* host, Path* path) {
   LUMINARY_HOST_API_ENTRY
 
@@ -686,19 +671,29 @@ LuminaryResult luminary_host_load_obj_file(Host* host, Path* path) {
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult luminary_host_load_lum_file(Host* host, const LuminaryLoadLumFileArgs* args) {
+LuminaryResult luminary_host_load_lum_file(Host* host, const Path* path, LuminaryPromise** promise) {
   LUMINARY_HOST_API_ENTRY
 
   __CHECK_NULL_ARGUMENT(host);
-  __CHECK_NULL_ARGUMENT(args);
-  __CHECK_NULL_ARGUMENT(args->path);
+  __CHECK_NULL_ARGUMENT(path);
 
-  if (args->synchronous) {
-    __FAILURE_HANDLE(_host_apply_lum_file(host, args->path));
+  HostLoadLumFileArgs* args;
+  __FAILURE_HANDLE(host_malloc(&args, sizeof(HostLoadLumFileArgs)));
+  __FAILURE_HANDLE(path_copy(&args->path, path));
+
+  Promise* completion = NULL;
+  args->completion    = NULL;
+  if (promise) {
+    __FAILURE_HANDLE(promise_create(&completion));
+    __FAILURE_HANDLE(promise_retain(completion));
+    args->completion = completion;
   }
-  else {
-    __FAILURE_HANDLE(_host_queue_load_lum_file(host, args->path));
-  }
+
+  QueueEntry entry = {.name = "Loading Lum File", .function = (QueueEntryFunction) _host_load_lum_file, .args = args};
+  __FAILURE_HANDLE(queue_push(host->work_queue, &entry));
+
+  if (promise)
+    *promise = completion;
 
   return LUMINARY_SUCCESS;
 }
@@ -1186,19 +1181,24 @@ LuminaryResult luminary_host_set_output_properties(Host* host, LuminaryOutputPro
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult luminary_host_request_output(Host* host, LuminaryOutputRequestProperties properties, LuminaryOutputPromiseHandle* handle) {
+LuminaryResult luminary_host_request_output(
+  Host* host, LuminaryOutputRequestProperties properties, LuminaryPromise** promise, LuminaryOutputRequestHandle* request_handle) {
   LUMINARY_HOST_API_ENTRY
 
   __CHECK_NULL_ARGUMENT(host);
-  __CHECK_NULL_ARGUMENT(handle);
+  __CHECK_NULL_ARGUMENT(promise);
+  __CHECK_NULL_ARGUMENT(request_handle);
 
-  __FAILURE_HANDLE(output_handler_add_request(host->output_handler, handle));
+  uint32_t promise_handle;
+  LuminaryOutputRequestHandle new_handle;
+  Promise* completion;
+  __FAILURE_HANDLE(output_handler_add_request(host->output_handler, &promise_handle, &completion, &new_handle));
 
   HostAddOutputRequestArgs* args;
   __FAILURE_HANDLE(ringbuffer_allocate_entry(host->ringbuffer, sizeof(HostAddOutputRequestArgs), (void**) &args));
 
   args->props          = properties;
-  args->promise_handle = *handle;
+  args->promise_handle = promise_handle;
 
   QueueEntry entry;
   memset(&entry, 0, sizeof(QueueEntry));
@@ -1210,18 +1210,19 @@ LuminaryResult luminary_host_request_output(Host* host, LuminaryOutputRequestPro
 
   __FAILURE_HANDLE(queue_push(host->work_queue, &entry));
 
+  *promise        = completion;
+  *request_handle = new_handle;
+
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult luminary_host_try_await_output(Host* host, LuminaryOutputPromiseHandle handle, LuminaryOutputHandle* output_handle) {
+LuminaryResult luminary_host_retrieve_output(Host* host, LuminaryOutputRequestHandle request_handle, LuminaryOutputHandle* output_handle) {
   LUMINARY_HOST_API_ENTRY
 
   __CHECK_NULL_ARGUMENT(host);
   __CHECK_NULL_ARGUMENT(output_handle);
 
-  __FAILURE_HANDLE(output_handler_acquire_from_promise(host->output_handler, handle, output_handle));
-
-  return LUMINARY_SUCCESS;
+  return output_handler_retrieve(host->output_handler, request_handle, output_handle);
 }
 
 LuminaryResult luminary_host_acquire_output(Host* host, LuminaryOutputHandle* output_handle) {

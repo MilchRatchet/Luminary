@@ -21,6 +21,7 @@
 #include <luminary/api_utils.h>
 #include <luminary/error.h>
 #include <luminary/path.h>
+#include <luminary/promise.h>
 #include <luminary/structs.h>
 
 struct LuminaryHost;
@@ -38,12 +39,11 @@ LUMINARY_API LuminaryResult luminary_host_set_device_enable(LuminaryHost* host, 
 LUMINARY_API LuminaryResult luminary_host_start_device(LuminaryHost* host, uint32_t index);
 LUMINARY_API LuminaryResult luminary_host_shutdown_device(LuminaryHost* host, uint32_t index);
 
-LUMINARY_API struct LuminaryLoadLumFileArgs {
-  LuminaryPath* path;
-  bool synchronous;
-} typedef LuminaryLoadLumFileArgs;
-
-LUMINARY_API LuminaryResult luminary_host_load_lum_file(LuminaryHost* host, const LuminaryLoadLumFileArgs* args);
+/*
+ * Queues a scene load and copies path. Pass NULL for promise if no completion handle is needed.
+ * Release any returned promise with luminary_promise_release. Do not hold the scene lock while awaiting a load.
+ */
+LUMINARY_API LuminaryResult luminary_host_load_lum_file(LuminaryHost* host, const LuminaryPath* path, LuminaryPromise** promise);
 
 LUMINARY_API LuminaryResult luminary_host_load_obj_file(LuminaryHost* host, LuminaryPath* path);
 
@@ -78,10 +78,15 @@ LUMINARY_API LuminaryResult luminary_host_get_queue_worker_time(const LuminaryHo
 LUMINARY_API LuminaryResult luminary_host_get_output_properties(LuminaryHost* host, LuminaryOutputProperties* properties);
 LUMINARY_API LuminaryResult luminary_host_set_output_properties(LuminaryHost* host, LuminaryOutputProperties properties);
 
+/* Requests an image and returns a readiness promise and a request handle. Release the promise with luminary_promise_release.
+ * Do not hold the scene lock or destroy the host while awaiting the output. */
+LUMINARY_API LuminaryResult luminary_host_request_output(
+  LuminaryHost* host, LuminaryOutputRequestProperties properties, LuminaryPromise** promise, LuminaryOutputRequestHandle* request_handle);
+
+/* Consumes a request handle on the host that issued it. Returns an error if the output is not ready or was already retrieved.
+ * Release the retrieved handle with luminary_host_release_output. */
 LUMINARY_API LuminaryResult
-  luminary_host_request_output(LuminaryHost* host, LuminaryOutputRequestProperties properties, LuminaryOutputPromiseHandle* handle);
-LUMINARY_API LuminaryResult
-  luminary_host_try_await_output(LuminaryHost* host, LuminaryOutputPromiseHandle handle, LuminaryOutputHandle* output_handle);
+  luminary_host_retrieve_output(LuminaryHost* host, LuminaryOutputRequestHandle request_handle, LuminaryOutputHandle* output_handle);
 
 /*
  * Returns handle to an output. Every handle acquired must be released by calling luminary_host_release_output. Consecutive calls to

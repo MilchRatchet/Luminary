@@ -16,7 +16,7 @@ LuminaryResult output_handler_create(OutputHandler** output) {
 
   __FAILURE_HANDLE(mutex_create(&(*output)->mutex));
   __FAILURE_HANDLE(array_create(&(*output)->objects, sizeof(OutputObject), 16));
-  __FAILURE_HANDLE(array_create(&(*output)->promises, sizeof(OutputObject), 16));
+  __FAILURE_HANDLE(array_create(&(*output)->promises, sizeof(OutputPromiseSlot), 16));
 
   return LUMINARY_SUCCESS;
 }
@@ -46,12 +46,19 @@ LuminaryResult output_handler_set_properties(OutputHandler* output, OutputProper
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult output_handler_add_request(OutputHandler* output, uint32_t* promise_handle) {
+LuminaryResult output_handler_add_request(
+  OutputHandler* output, uint32_t* promise_handle, Promise** promise, LuminaryOutputRequestHandle* request_handle) {
   __CHECK_NULL_ARGUMENT(output);
   __CHECK_NULL_ARGUMENT(promise_handle);
+  __CHECK_NULL_ARGUMENT(promise);
+  __CHECK_NULL_ARGUMENT(request_handle);
 
   __FAILURE_HANDLE_LOCK_CRITICAL();
   __FAILURE_HANDLE_CRITICAL(mutex_lock(output->mutex));
+
+  if (output->next_request_handle == UINT32_MAX) {
+    __RETURN_ERROR_CRITICAL(LUMINARY_ERROR_API_EXCEPTION, "Output request handles are exhausted.");
+  }
 
   uint32_t selected_handle = OUTPUT_HANDLE_INVALID;
 
@@ -59,9 +66,7 @@ LuminaryResult output_handler_add_request(OutputHandler* output, uint32_t* promi
   __FAILURE_HANDLE_CRITICAL(array_get_num_elements(output->promises, &num_promises));
 
   for (uint32_t promise_id = 0; promise_id < num_promises; promise_id++) {
-    OutputPromise* promise = output->promises + promise_id;
-
-    if (promise->pending)
+    if (output->promises[promise_id].completion)
       continue;
 
     selected_handle = promise_id;
@@ -69,19 +74,22 @@ LuminaryResult output_handler_add_request(OutputHandler* output, uint32_t* promi
   }
 
   if (selected_handle == OUTPUT_HANDLE_INVALID) {
-    OutputPromise new_object;
-    memset(&new_object, 0, sizeof(OutputPromise));
+    OutputPromiseSlot new_slot = {0};
 
-    __FAILURE_HANDLE_CRITICAL(array_push(&output->promises, &new_object));
+    __FAILURE_HANDLE_CRITICAL(array_push(&output->promises, &new_slot));
 
     selected_handle = num_promises;
   }
 
-  OutputPromise* promise = output->promises + selected_handle;
-  promise->pending       = true;
-  promise->handle        = OUTPUT_HANDLE_INVALID;
+  OutputPromiseSlot* slot = output->promises + selected_handle;
+  __FAILURE_HANDLE_CRITICAL(promise_create(&slot->completion));
+  __FAILURE_HANDLE_CRITICAL(promise_retain(slot->completion));
+  slot->handle         = OUTPUT_HANDLE_INVALID;
+  slot->request_handle = output->next_request_handle++;
 
   *promise_handle = selected_handle;
+  *promise        = slot->completion;
+  *request_handle = slot->request_handle;
 
   __FAILURE_HANDLE_UNLOCK_CRITICAL();
   __FAILURE_HANDLE(mutex_unlock(output->mutex));
@@ -198,29 +206,54 @@ LuminaryResult output_handler_release(OutputHandler* output, uint32_t handle) {
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult output_handler_acquire_from_promise(OutputHandler* output, uint32_t promise_handle, uint32_t* handle) {
+static LuminaryResult _output_handler_get_promise_slot(OutputHandler* output, uint32_t promise_handle, OutputPromiseSlot** slot) {
+  uint32_t num_promises;
+  __FAILURE_HANDLE(array_get_num_elements(output->promises, &num_promises));
+
+  if (promise_handle >= num_promises) {
+    __RETURN_ERROR(LUMINARY_ERROR_API_EXCEPTION, "Invalid output promise handle %u.", promise_handle);
+  }
+
+  *slot = output->promises + promise_handle;
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult output_handler_retrieve(OutputHandler* output, LuminaryOutputRequestHandle request_handle, uint32_t* handle) {
   __CHECK_NULL_ARGUMENT(output);
   __CHECK_NULL_ARGUMENT(handle);
 
-  if (promise_handle == OUTPUT_HANDLE_INVALID) {
-    *handle = OUTPUT_HANDLE_INVALID;
-    return LUMINARY_SUCCESS;
-  }
+  *handle = OUTPUT_HANDLE_INVALID;
 
   __FAILURE_HANDLE_LOCK_CRITICAL();
   __FAILURE_HANDLE_CRITICAL(mutex_lock(output->mutex));
 
-  OutputPromise* promise = output->promises + promise_handle;
+  uint32_t num_promises;
+  __FAILURE_HANDLE_CRITICAL(array_get_num_elements(output->promises, &num_promises));
 
-  uint32_t returned_handle = promise->handle;
-
-  if (returned_handle != OUTPUT_HANDLE_INVALID) {
-    output->objects[returned_handle].reference_count++;
-    output->objects[returned_handle].promise_reference = OUTPUT_HANDLE_INVALID;
-    promise->pending                                   = false;
+  OutputPromiseSlot* slot = NULL;
+  for (uint32_t promise_id = 0; promise_id < num_promises; promise_id++) {
+    OutputPromiseSlot* candidate = output->promises + promise_id;
+    if (candidate->completion && candidate->request_handle == request_handle) {
+      slot = candidate;
+      break;
+    }
   }
 
-  *handle = returned_handle;
+  if (slot == NULL) {
+    __RETURN_ERROR_CRITICAL(LUMINARY_ERROR_INVALID_API_ARGUMENT, "Invalid or already consumed output request handle %u.", request_handle);
+  }
+
+  bool completed;
+  __FAILURE_HANDLE_CRITICAL(luminary_promise_try_await(slot->completion, &completed));
+  if (completed == false) {
+    __RETURN_ERROR_CRITICAL(LUMINARY_ERROR_API_EXCEPTION, "Output request %u is not ready.", request_handle);
+  }
+
+  OutputObject* object = output->objects + slot->handle;
+  object->reference_count++;
+  object->promise_reference = OUTPUT_HANDLE_INVALID;
+  *handle                   = slot->handle;
+  __FAILURE_HANDLE_CRITICAL(luminary_promise_release(&slot->completion));
 
   __FAILURE_HANDLE_UNLOCK_CRITICAL();
   __FAILURE_HANDLE(mutex_unlock(output->mutex));
@@ -345,15 +378,9 @@ LuminaryResult output_handler_acquire_from_request_new(OutputHandler* output, Ou
 
   const uint32_t promise_handle = descriptor.promise_handle;
 
-  uint32_t num_promises;
-  __FAILURE_HANDLE_CRITICAL(array_get_num_elements(output->promises, &num_promises));
-
-  if (promise_handle >= num_promises) {
-    __RETURN_ERROR_CRITICAL(LUMINARY_ERROR_API_EXCEPTION, "Invalid output promise handle %u.", promise_handle);
-  }
-
-  OutputPromise* promise = output->promises + promise_handle;
-  if (promise->pending == false || promise->handle != OUTPUT_HANDLE_INVALID) {
+  OutputPromiseSlot* slot;
+  __FAILURE_HANDLE_CRITICAL(_output_handler_get_promise_slot(output, promise_handle, &slot));
+  if (slot->completion == NULL || slot->handle != OUTPUT_HANDLE_INVALID) {
     __RETURN_ERROR_CRITICAL(LUMINARY_ERROR_API_EXCEPTION, "Output promise %u is not waiting for an image.", promise_handle);
   }
 
@@ -372,7 +399,7 @@ LuminaryResult output_handler_acquire_from_request_new(OutputHandler* output, Ou
     selected_handle = num_outputs;
   }
 
-  promise->handle = selected_handle;
+  slot->handle = selected_handle;
 
   OutputObject* selected_output = output->objects + selected_handle;
 
@@ -423,10 +450,15 @@ LuminaryResult output_handler_release_new(OutputHandler* output, uint32_t handle
     __RETURN_ERROR_CRITICAL(LUMINARY_ERROR_API_EXCEPTION, "Output handle %u was not previously acquired.", handle);
   }
 
-  output->objects[handle].populated = true;
-  output->objects[handle].reference_count--;
+  OutputObject* object = output->objects + handle;
+  object->populated    = true;
+  object->reference_count--;
 
-  __FAILURE_HANDLE_CRITICAL(_thread_status_get_timestamp(&output->objects[handle].time_stamp));
+  __FAILURE_HANDLE_CRITICAL(_thread_status_get_timestamp(&object->time_stamp));
+  if (object->promise_reference != OUTPUT_HANDLE_INVALID) {
+    OutputPromiseSlot* slot = output->promises + object->promise_reference;
+    __FAILURE_HANDLE_CRITICAL(promise_resolve(slot->completion, LUMINARY_SUCCESS));
+  }
 
   __FAILURE_HANDLE_UNLOCK_CRITICAL();
   __FAILURE_HANDLE(mutex_unlock(output->mutex));
@@ -502,6 +534,12 @@ LuminaryResult output_handler_destroy(OutputHandler** output) {
 
   __FAILURE_HANDLE(mutex_destroy(&(*output)->mutex));
   __FAILURE_HANDLE(array_destroy(&(*output)->objects));
+
+  uint32_t num_promises;
+  __FAILURE_HANDLE(array_get_num_elements((*output)->promises, &num_promises));
+  for (uint32_t promise_id = 0; promise_id < num_promises; promise_id++) {
+    __FAILURE_HANDLE(luminary_promise_release(&(*output)->promises[promise_id].completion));
+  }
   __FAILURE_HANDLE(array_destroy(&(*output)->promises));
 
   __FAILURE_HANDLE(host_free(output));

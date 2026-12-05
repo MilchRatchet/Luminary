@@ -4,13 +4,15 @@
 #include "display_internal.h"
 
 void display_screenshot_init(Display* display) {
-  display->output_promise_handle = LUMINARY_OUTPUT_HANDLE_INVALID;
-  display->image_file_format     = LUMINARY_IMAGE_FILE_FORMAT_JPG;
-  display->active_promises       = NULL;
+  display->output_promise    = NULL;
+  display->image_file_format = LUMINARY_IMAGE_FILE_FORMAT_JPG;
+  display->active_promises   = NULL;
   md_thread_pool_create(&display->thread_pool);
 }
 
 void display_screenshot_destroy(Display* display) {
+  LUM_FAILURE_HANDLE(luminary_promise_release(&display->output_promise));
+
   while (display->active_promises != NULL) {
     display_process_tasks(display);
   }
@@ -39,7 +41,7 @@ static void _display_generate_screenshot_name(
 }
 
 void display_screenshot_request(Display* display, LuminaryHost* host) {
-  if (display->output_promise_handle != LUMINARY_OUTPUT_HANDLE_INVALID)
+  if (display->output_promise)
     return;
 
   LuminaryRendererSettings settings;
@@ -55,7 +57,7 @@ void display_screenshot_request(Display* display, LuminaryHost* host) {
   snprintf(status_message, sizeof(status_message), "Save %s", luminary_strings_image_file_format[display->pending_screenshot_format]);
   display->pending_screenshot_status_id = display_add_status_message(display, "Display", status_message);
 
-  LUM_FAILURE_HANDLE(luminary_host_request_output(host, properties, &display->output_promise_handle));
+  LUM_FAILURE_HANDLE(luminary_host_request_output(host, properties, &display->output_promise, &display->output_request_handle));
 }
 
 struct SaveImageTaskArgs {
@@ -94,12 +96,15 @@ void display_handle_outputs(Display* display, LuminaryHost* host, const char* ou
   MD_CHECK_NULL_ARGUMENT(display);
   MD_CHECK_NULL_ARGUMENT(host);
 
-  if (display->output_promise_handle != LUMINARY_OUTPUT_HANDLE_INVALID) {
-    LuminaryOutputHandle output_handle;
-    LUM_FAILURE_HANDLE(luminary_host_try_await_output(host, display->output_promise_handle, &output_handle));
-
-    if (output_handle == LUMINARY_OUTPUT_HANDLE_INVALID)
+  if (display->output_promise) {
+    bool completed;
+    LUM_FAILURE_HANDLE(luminary_promise_try_await(display->output_promise, &completed));
+    if (completed == false)
       return;
+
+    LuminaryOutputHandle output_handle;
+    LUM_FAILURE_HANDLE(luminary_host_retrieve_output(host, display->output_request_handle, &output_handle));
+    LUM_FAILURE_HANDLE(luminary_promise_release(&display->output_promise));
 
     LuminaryImage output_image;
     LUM_FAILURE_HANDLE(luminary_host_get_image(host, output_handle, &output_image));
@@ -133,7 +138,5 @@ void display_handle_outputs(Display* display, LuminaryHost* host, const char* ou
     node->task.args          = task_args;
     node->next               = display->active_promises;
     display->active_promises = node;
-
-    display->output_promise_handle = LUMINARY_OUTPUT_HANDLE_INVALID;
   }
 }

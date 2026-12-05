@@ -19,7 +19,8 @@ struct MandarinDuckCreateInfo {
 } typedef MandarinDuckCreateInfo;
 
 struct MandarinDuckBenchmarkOutput {
-  LuminaryOutputPromiseHandle promise_handle;
+  LuminaryPromise* promise;
+  LuminaryOutputRequestHandle request_handle;
   uint32_t sample_count;
 } typedef MandarinDuckBenchmarkOutput;
 

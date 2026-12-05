@@ -97,14 +97,13 @@ LUMINARY_API struct LuminaryOutputProperties {
 
 #define LUMINARY_OUTPUT_HANDLE_INVALID 0xFFFFFFFF
 LUMINARY_API typedef uint32_t LuminaryOutputHandle;
+LUMINARY_API typedef uint32_t LuminaryOutputRequestHandle;
 
 LUMINARY_API struct LuminaryOutputRequestProperties {
   uint32_t sample_count;
   uint32_t width;
   uint32_t height;
 } typedef LuminaryOutputRequestProperties;
-
-LUMINARY_API typedef uint32_t LuminaryOutputPromiseHandle;
 
 LUMINARY_API struct LuminaryPixelQueryResult {
   bool pixel_query_is_valid;
