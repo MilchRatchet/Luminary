@@ -38,62 +38,8 @@ LUMINARY_KERNEL void geometry_process_tasks() {
     const MaterialContextGeometry ctx = geometry_get_context(task, flags, trace, medium, emission);
 
     const float roughness = material_get_float<MATERIAL_GEOMETRY_PARAM_ROUGHNESS>(ctx.params);
-
-    BSDFSamplingMode sampling_mode = BSDFSamplingMode::RESAMPLE;
-    float bounce_scale             = 1.0f;
-    bool did_split                 = false;
-
-    if (split_allowed) {
-      const float opacity       = material_get_float<MATERIAL_GEOMETRY_PARAM_OPACITY>(ctx.params);
-      const bool is_smooth      = roughness <= BSDF_ROUGHNESS_CLAMP;
-      const bool has_surface    = opacity > 0.0f;
-      const bool is_translucent = MATERIAL_IS_SUBSTRATE_TRANSLUCENT(ctx.params.flags);
-      const bool is_metallic    = (ctx.params.flags & MATERIAL_FLAG_METALLIC) != 0;
-      const bool has_diffuse    = (is_translucent == false) && (is_metallic == false);
-
-      const bool split_transparent       = opacity < 1.0f;
-      const bool split_smooth_reflection = has_surface && is_smooth;
-      const bool split_smooth_refraction = has_surface && is_smooth && is_translucent;
-      const bool has_rest                = has_surface && ((is_smooth == false) || has_diffuse);
-
-      const uint32_t fixed_count = (uint32_t) split_transparent + (uint32_t) split_smooth_reflection + (uint32_t) split_smooth_refraction;
-      const uint32_t requested_splits = device.settings.first_hit_split_count_minus_one + 1u;
-      const uint32_t rest_count       = has_rest ? ((requested_splits > fixed_count) ? (requested_splits - fixed_count) : 1u) : 0u;
-      const uint32_t total_splits     = fixed_count + rest_count;
-
-      did_split = total_splits > 1u;
-
-      if (split_replay == false && did_split) {
-        DeviceTask split_task = task;
-        split_task.origin     = ray_origin;
-        task_split_enqueue(split_task, trace, throughput, medium, total_splits);
-      }
-
-      const uint32_t split_id = path_id_get_split_id(task.path_id);
-      uint32_t slot           = 0;
-
-      if (split_transparent && split_id == slot++) {
-        sampling_mode = BSDFSamplingMode::TRANSPARENT_ONLY;
-      }
-      else if (split_smooth_reflection && split_id == slot++) {
-        sampling_mode = BSDFSamplingMode::REFLECTION_ONLY;
-      }
-      else if (split_smooth_refraction && split_id == slot++) {
-        sampling_mode = BSDFSamplingMode::REFRACTION_ONLY;
-      }
-      else {
-        if (is_smooth) {
-          sampling_mode = BSDFSamplingMode::DIFFUSE_ONLY;
-        }
-        else if (is_metallic) {
-          sampling_mode = BSDFSamplingMode::REFLECTION_ONLY;
-        }
-        else {
-          sampling_mode = BSDFSamplingMode::RESAMPLE_SURFACE;
-        }
-        bounce_scale = 1.0f / (float) rest_count;
-      }
-    }
+    const GeometrySplitInfo split =
+      geometry_prepare_split(ctx, roughness, task, ray_origin, trace, throughput, medium, split_allowed, split_replay);
 
     ////////////////////////////////////////////////////////////////////
     // Emission
@@ -151,7 +97,7 @@ LUMINARY_KERNEL void geometry_process_tasks() {
     if (path_id_get_depth(task.path_id) >= device.state.max_depth)
       continue;
 
-    BSDFSampleInfo<MATERIAL_GEOMETRY> bounce_info = bsdf_sample<MaterialContextGeometry::RANDOM_GI>(ctx, task.path_id, sampling_mode);
+    BSDFSampleInfo<MATERIAL_GEOMETRY> bounce_info = bsdf_sample<MaterialContextGeometry::RANDOM_GI>(ctx, task.path_id, split.sampling_mode);
 
     ////////////////////////////////////////////////////////////////////
     // Update delta path state
@@ -185,7 +131,7 @@ LUMINARY_KERNEL void geometry_process_tasks() {
     if (is_pass_through == false)
       new_state &= ~STATE_FLAG_CAMERA_DIRECTION;
 
-    if (did_split)
+    if (split.did_split)
       new_state &= ~STATE_FLAG_SPLIT_ALLOWED;
 
     if (russian_roulette_apply(task.path_id, flags, bounce_info.weight) == false)
@@ -208,7 +154,7 @@ LUMINARY_KERNEL void geometry_process_tasks() {
     task_store(dst_task_base_address, bounce_task);
 
     DeviceTaskThroughput bounce_throughput;
-    bounce_throughput.record        = record_pack(scale_color(record, bounce_scale));
+    bounce_throughput.record        = record_pack(scale_color(record, split.bounce_scale));
     bounce_throughput.results_index = throughput.results_index;
     bounce_throughput.flags         = new_state;
 

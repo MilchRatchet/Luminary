@@ -1,6 +1,7 @@
 #ifndef CU_GEOMETRY_UTILS_H
 #define CU_GEOMETRY_UTILS_H
 
+#include "bsdf.cuh"
 #include "light_triangle.cuh"
 #include "material.cuh"
 #include "math.cuh"
@@ -217,6 +218,72 @@ LUMINARY_FUNCTION MaterialContextGeometry geometry_get_context(
   material_set_float<MATERIAL_GEOMETRY_PARAM_IOR>(ctx.params, ior_in / ior_out);
 
   return ctx;
+}
+
+struct GeometrySplitInfo {
+  BSDFSamplingMode sampling_mode;
+  float bounce_scale;
+  bool did_split;
+};
+
+LUMINARY_FUNCTION GeometrySplitInfo geometry_prepare_split(
+  const MaterialContextGeometry& ctx, float roughness, const DeviceTask& task, vec3 ray_origin, const DeviceTaskTrace& trace,
+  const DeviceTaskThroughput& throughput, const DeviceTaskMediumStack& medium, bool split_allowed, bool split_replay) {
+  GeometrySplitInfo split = {BSDFSamplingMode::RESAMPLE, 1.0f, false};
+
+  if (split_allowed) {
+    const float opacity       = material_get_float<MATERIAL_GEOMETRY_PARAM_OPACITY>(ctx.params);
+    const bool is_smooth      = roughness <= BSDF_ROUGHNESS_CLAMP;
+    const bool has_surface    = opacity > 0.0f;
+    const bool is_translucent = MATERIAL_IS_SUBSTRATE_TRANSLUCENT(ctx.params.flags);
+    const bool is_metallic    = (ctx.params.flags & MATERIAL_FLAG_METALLIC) != 0;
+    const bool has_diffuse    = (is_translucent == false) && (is_metallic == false);
+
+    const bool split_transparent       = opacity < 1.0f;
+    const bool split_smooth_reflection = has_surface && is_smooth;
+    const bool split_smooth_refraction = has_surface && is_smooth && is_translucent;
+    const bool has_rest                = has_surface && ((is_smooth == false) || has_diffuse);
+
+    const uint32_t fixed_count = (uint32_t) split_transparent + (uint32_t) split_smooth_reflection + (uint32_t) split_smooth_refraction;
+    const uint32_t requested_splits = device.settings.first_hit_split_count_minus_one + 1u;
+    const uint32_t rest_count       = has_rest ? ((requested_splits > fixed_count) ? (requested_splits - fixed_count) : 1u) : 0u;
+    const uint32_t total_splits     = fixed_count + rest_count;
+
+    split.did_split = total_splits > 1u;
+
+    if (split_replay == false && split.did_split) {
+      DeviceTask split_task = task;
+      split_task.origin     = ray_origin;
+      task_split_enqueue(split_task, trace, throughput, medium, total_splits);
+    }
+
+    const uint32_t split_id = path_id_get_split_id(task.path_id);
+    uint32_t slot           = 0;
+
+    if (split_transparent && split_id == slot++) {
+      split.sampling_mode = BSDFSamplingMode::TRANSPARENT_ONLY;
+    }
+    else if (split_smooth_reflection && split_id == slot++) {
+      split.sampling_mode = BSDFSamplingMode::REFLECTION_ONLY;
+    }
+    else if (split_smooth_refraction && split_id == slot++) {
+      split.sampling_mode = BSDFSamplingMode::REFRACTION_ONLY;
+    }
+    else {
+      if (is_smooth) {
+        split.sampling_mode = BSDFSamplingMode::DIFFUSE_ONLY;
+      }
+      else if (is_metallic) {
+        split.sampling_mode = BSDFSamplingMode::REFLECTION_ONLY;
+      }
+      else {
+        split.sampling_mode = BSDFSamplingMode::RESAMPLE_SURFACE;
+      }
+      split.bounce_scale = 1.0f / (float) rest_count;
+    }
+  }
+
+  return split;
 }
 
 #endif /* CU_GEOMETRY_UTILS_H */
