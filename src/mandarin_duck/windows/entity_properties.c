@@ -483,6 +483,22 @@ static void _window_entity_properties_slider_value_string_func_grain_amplitude(
   sprintf(text, "%.2fx", value);
 }
 
+static void _window_entity_properties_slider_value_string_func_percent(char* text, const void* data, ElementSliderDataType data_type) {
+  if (data_type != ELEMENT_SLIDER_DATA_TYPE_FLOAT)
+    crash_message("Expected float data type.");
+
+  const float value = *(const float*) data;
+  sprintf(text, "%.1f%%", value);
+}
+
+static void _window_entity_properties_slider_value_string_func_stops(char* text, const void* data, ElementSliderDataType data_type) {
+  if (data_type != ELEMENT_SLIDER_DATA_TYPE_FLOAT)
+    crash_message("Expected float data type.");
+
+  const float value = *(const float*) data;
+  sprintf(text, "%+.1f stops", value);
+}
+
 static void _window_entity_properties_slider_value_string_func_f_stop(char* text, const void* data, ElementSliderDataType data_type) {
   if (data_type != ELEMENT_SLIDER_DATA_TYPE_FLOAT)
     crash_message("Expected float data type.");
@@ -739,10 +755,35 @@ static void _window_entity_properties_camera_action(Window* window, Display* dis
   update_data |= _window_entity_properties_add_checkbox(data, "Purkinje Shift", &camera.purkinje);
 
   if (camera.purkinje) {
+    float strength_percent = 100.0f * camera.purkinje_strength;
+    if (
+      _window_entity_properties_add_slider_v2(
+        data, (WindowEntityPropertiesSliderArgsV2) {
+                .text              = "Purkinje Strength",
+                .data_binding      = &strength_percent,
+                .data_type         = ELEMENT_SLIDER_DATA_TYPE_FLOAT,
+                .min               = 0.0f,
+                .max               = 100.0f,
+                .change_rate       = 25.0f,
+                .value_string_func = _window_entity_properties_slider_value_string_func_percent,
+              })) {
+      camera.purkinje_strength = strength_percent / 100.0f;
+      update_data              = true;
+    }
+    update_data |= _window_entity_properties_add_slider_v2(
+      data, (WindowEntityPropertiesSliderArgsV2) {
+              .text              = "Purkinje Range",
+              .data_binding      = &camera.purkinje_range_stops,
+              .data_type         = ELEMENT_SLIDER_DATA_TYPE_FLOAT,
+              .min               = -4.0f,
+              .max               = 4.0f,
+              .change_rate       = 2.0f,
+              .value_string_func = _window_entity_properties_slider_value_string_func_stops,
+            });
     update_data |= _window_entity_properties_add_slider(
-      data, "Purkinje Blueness", &camera.purkinje_kappa1, ELEMENT_SLIDER_DATA_TYPE_FLOAT, 0.0f, FLT_MAX, 5.0f);
+      data, "Rod-L/M Coupling", &camera.purkinje_rod_lm_coupling, ELEMENT_SLIDER_DATA_TYPE_FLOAT, 0.0f, FLT_MAX, 0.5f);
     update_data |= _window_entity_properties_add_slider(
-      data, "Purkinje Brightness", &camera.purkinje_kappa2, ELEMENT_SLIDER_DATA_TYPE_FLOAT, 0.0f, FLT_MAX, 5.0f);
+      data, "Rod-S Coupling", &camera.purkinje_rod_s_coupling, ELEMENT_SLIDER_DATA_TYPE_FLOAT, 0.0f, FLT_MAX, 0.5f);
   }
 
   update_data |= _window_entity_properties_add_checkbox(data, "Dithering", &camera.dithering);

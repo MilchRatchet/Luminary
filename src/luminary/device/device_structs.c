@@ -54,7 +54,6 @@ LuminaryResult device_struct_camera_convert(const Camera* camera, DeviceCamera* 
   device_camera->aperture_blade_count             = min(camera->aperture_blade_count, 15);
   device_camera->tonemap                          = camera->tonemap;
   device_camera->dithering                        = camera->dithering;
-  device_camera->purkinje                         = camera->purkinje;
   device_camera->allow_reflections                = camera->lens.allow_reflections;
   device_camera->use_spectral_rendering           = camera->lens.use_spectral_rendering;
   device_camera->is_thin_lens_template            = camera->lens_template == LUMINARY_LENS_TEMPLATE_THIN_LENS;
@@ -77,12 +76,16 @@ LuminaryResult device_struct_camera_convert(const Camera* camera, DeviceCamera* 
   device_camera->sensor.film_thickness             = camera->sensor.film_thickness;
   device_camera->sensor.microlens_acceptance_angle = camera->sensor.microlens_acceptance_angle;
 
-  device_camera->pos             = camera->pos;
-  device_camera->rotation        = rotation_euler_angles_to_quaternion(camera->rotation);
-  device_camera->exposure        = expf(camera->exposure);
-  device_camera->purkinje_kappa1 = camera->purkinje_kappa1;
-  device_camera->purkinje_kappa2 = camera->purkinje_kappa2;
-  device_camera->scale           = camera->lens.scale;
+  device_camera->pos      = camera->pos;
+  device_camera->rotation = rotation_euler_angles_to_quaternion(camera->rotation);
+  device_camera->exposure = expf(camera->exposure);
+  device_camera->scale    = camera->lens.scale;
+
+  device_camera->purkinje_rod_lm_coupling = camera->purkinje_rod_lm_coupling;
+  device_camera->purkinje_rod_s_coupling  = camera->purkinje_rod_s_coupling;
+  device_camera->purkinje_strength        = fminf(fmaxf(camera->purkinje_strength, 0.0f), 1.0f);
+  device_camera->purkinje_luminance_scale = exp2f(-fminf(fmaxf(camera->purkinje_range_stops, -4.0f), 4.0f));
+  device_camera->purkinje                 = camera->purkinje && device_camera->purkinje_strength > 0.0f;
 
   return LUMINARY_SUCCESS;
 }

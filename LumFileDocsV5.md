@@ -173,7 +173,10 @@ Names below omit the leading designator dot. Defaults refer to a newly initializ
 | `glow_strength` | `float` | `0.01` |
 | `glow_color` | `RGBF` | `(1.0, 1.0, 1.0)` |
 | `dithering`, `purkinje` | `bool` | `true` each |
-| `purkinje_kappa1`, `purkinje_kappa2` | `float` | `0.2`, `0.29` |
+| `purkinje_strength` | `float` | `1.0`; mix of the low-light color shift. `0.0` disables the effect, `1.0` applies the full shift for the pixel's luminance. |
+| `purkinje_range_stops` | `float` | `0.0`; shifts the luminance falloff by `-4.0` to `+4.0` stops. Positive values extend the shift into brighter tones; negative values restrict it to darker shadows. |
+| `purkinje_rod_lm_coupling` | `float` | `0.2`; model coefficient for rod coupling to the long- and medium-wavelength cones. |
+| `purkinje_rod_s_coupling` | `float` | `0.29`; model coefficient for rod coupling to the short-wavelength cones. |
 | `tonemap_params` | `TonemapParams` | See below |
 | `lens_template` | `enum` | `LENS_TEMPLATE`: `THIN_LENS` |
 | `thin_lens`, `lens`, `sensor` | `CameraThinLens`, `CameraLens`, `CameraSensor` | See below |
@@ -184,6 +187,8 @@ Names below omit the leading designator dot. Defaults refer to a newly initializ
 | `dynamic_range` | `float` | Legacy, parse-only; `100.0` |
 
 Legacy camera members can be assigned in scene text, but are not transferred to the renderer or emitted by the serializer. Use the fields on `tonemap_params` for current white balance, tone, saturation, and dynamic range controls. The legacy `agx_custom_*` and `color_correction` members have no direct replacements in the grammar.
+
+`purkinje_kappa1` and `purkinje_kappa2` are accepted as aliases for `purkinje_rod_lm_coupling` and `purkinje_rod_s_coupling`, respectively. The serializer writes only the new names. Use `purkinje_strength` and `purkinje_range_stops` for artistic adjustments.
 
 `lens_template` selects the active lens model. `THIN_LENS` uses `thin_lens`; the physical templates use `lens`. Both parameter blocks are available in the source and kept in the compatibility camera. `sensor` and `tonemap_params` are separate blocks and do not select a lens model.
 

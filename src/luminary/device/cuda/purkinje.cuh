@@ -20,7 +20,7 @@ LUMINARY_FUNCTION RGBF purkinje_shift(const RGBF pixel) {
   if (device.camera.purkinje == false)
     return pixel;
 
-  const float luminance = color_luminance(pixel);
+  const float luminance = color_luminance(pixel) * device.camera.purkinje_luminance_scale;
 
   if (luminance >= 3.0f)
     return pixel;
@@ -31,17 +31,17 @@ LUMINARY_FUNCTION RGBF purkinje_shift(const RGBF pixel) {
   float short_cone  = 0.002760510899553f * pixel.r - 0.008341563564118f * pixel.g + 0.067213551661950f * pixel.b;
   float rod         = -0.007607045462440f * pixel.r + 0.122492925567539f * pixel.g + 0.022445835141881f * pixel.b;
 
-  const float kappa1 = device.camera.purkinje_kappa1;
-  const float kappa2 = device.camera.purkinje_kappa2;
-  const float lm     = 1.0f / 0.63721f;
-  const float mm     = 1.0f / 0.39242f;
-  const float sm     = 1.0f / 1.6064f;
+  const float rod_lm_coupling = device.camera.purkinje_rod_lm_coupling;
+  const float rod_s_coupling  = device.camera.purkinje_rod_s_coupling;
+  const float lm              = 1.0f / 0.63721f;
+  const float mm              = 1.0f / 0.39242f;
+  const float sm              = 1.0f / 1.6064f;
 
   RGBF inverse_signal;
 
-  inverse_signal.r = fmaxf(1.0f + (1.0f / 3.0f) * lm * (long_cone + kappa1 * rod), eps);
-  inverse_signal.g = fmaxf(1.0f + (1.0f / 3.0f) * mm * (medium_cone + kappa1 * rod), eps);
-  inverse_signal.b = fmaxf(1.0f + (1.0f / 3.0f) * sm * (short_cone + kappa2 * rod), eps);
+  inverse_signal.r = fmaxf(1.0f + (1.0f / 3.0f) * lm * (long_cone + rod_lm_coupling * rod), eps);
+  inverse_signal.g = fmaxf(1.0f + (1.0f / 3.0f) * mm * (medium_cone + rod_lm_coupling * rod), eps);
+  inverse_signal.b = fmaxf(1.0f + (1.0f / 3.0f) * sm * (short_cone + rod_s_coupling * rod), eps);
 
   RGBF signal;
 
@@ -57,9 +57,9 @@ LUMINARY_FUNCTION RGBF purkinje_shift(const RGBF pixel) {
 
   RGBF opponent;
 
-  opponent.r = ((-k3 - rw) * signal.r + (1.0f + k3 * rw) * signal.g) * kappa1 * lm;
-  opponent.g = (p * k3 * signal.r + (1.0f - p) * k3 * signal.g + signal.b) * kappa1 * mm;
-  opponent.b = (p * S * signal.r + (1.0f - p) * S * signal.g) * kappa2 * sm;
+  opponent.r = ((-k3 - rw) * signal.r + (1.0f + k3 * rw) * signal.g) * rod_lm_coupling * lm;
+  opponent.g = (p * k3 * signal.r + (1.0f - p) * k3 * signal.g + signal.b) * rod_lm_coupling * mm;
+  opponent.b = (p * S * signal.r + (1.0f - p) * S * signal.g) * rod_s_coupling * sm;
 
   opponent = scale_color(opponent, (K / S) * rod);
 
@@ -87,12 +87,12 @@ LUMINARY_FUNCTION RGBF purkinje_shift(const RGBF pixel) {
 
   sRGB = max_color(sRGB, splat_color(0.0f));
 
-  // Logarithmic interpolation between scotopic (0.01 cd/m^2) and photopic (3.0 cd/m^2)
+  // Logarithmic interpolation between the scaled scotopic (0.01) and photopic (3.0) conditions
   // log10(3.0) ~ 0.47712, log10(0.01) = -2.0
   float log_lum = log10f(fmaxf(luminance, 1e-5f));
   float blend   = __saturatef((0.47712f - log_lum) / 2.47712f);
 
-  blend *= blend;
+  blend = (blend * blend) * device.camera.purkinje_strength;
 
   return add_color(scale_color(pixel, 1.0f - blend), scale_color(sRGB, blend));
 }

@@ -237,8 +237,10 @@ struct LumBuiltinCamera {
   LuminaryRGBF glow_color;
   bool dithering;
   bool purkinje;
-  float purkinje_kappa1;
-  float purkinje_kappa2;
+  float purkinje_rod_lm_coupling;
+  float purkinje_rod_s_coupling;
+  float purkinje_strength;
+  float purkinje_range_stops;
   bool use_color_correction;
   LuminaryRGBF color_correction;
   float white_balance_red_cyan;

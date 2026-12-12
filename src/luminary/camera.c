@@ -25,8 +25,10 @@ LuminaryResult camera_get_default(Camera* camera) {
   camera->tonemap                      = LUMINARY_TONEMAP_AGX;
   camera->use_local_error_minimization = false;
   camera->purkinje                     = false;
-  camera->purkinje_kappa1              = 0.2f;
-  camera->purkinje_kappa2              = 0.29f;
+  camera->purkinje_rod_lm_coupling     = 0.2f;
+  camera->purkinje_rod_s_coupling      = 0.29f;
+  camera->purkinje_strength            = 1.0f;
+  camera->purkinje_range_stops         = 0.0f;
   camera->lens_template                = LUMINARY_LENS_TEMPLATE_PHYSICAL_G;
 
   camera->thin_lens = (LuminaryCameraThinLens) {
@@ -145,8 +147,10 @@ LuminaryResult camera_check_for_dirty(const Camera* input, const Camera* old, ui
   __CAMERA_CHECK_DIRTY(dithering, SCENE_DIRTY_FLAG_OUTPUT);
   __CAMERA_CHECK_DIRTY(tonemap, SCENE_DIRTY_FLAG_OUTPUT);
   __CAMERA_CHECK_DIRTY(purkinje, SCENE_DIRTY_FLAG_OUTPUT);
-  __CAMERA_CHECK_DIRTY(purkinje_kappa1, SCENE_DIRTY_FLAG_OUTPUT);
-  __CAMERA_CHECK_DIRTY(purkinje_kappa2, SCENE_DIRTY_FLAG_OUTPUT);
+  __CAMERA_CHECK_DIRTY(purkinje_rod_lm_coupling, SCENE_DIRTY_FLAG_OUTPUT);
+  __CAMERA_CHECK_DIRTY(purkinje_rod_s_coupling, SCENE_DIRTY_FLAG_OUTPUT);
+  __CAMERA_CHECK_DIRTY(purkinje_strength, SCENE_DIRTY_FLAG_OUTPUT);
+  __CAMERA_CHECK_DIRTY(purkinje_range_stops, SCENE_DIRTY_FLAG_OUTPUT);
 
   __CAMERA_CHECK_DIRTY(tonemap_params.highlights, SCENE_DIRTY_FLAG_OUTPUT);
   __CAMERA_CHECK_DIRTY(tonemap_params.shadows, SCENE_DIRTY_FLAG_OUTPUT);

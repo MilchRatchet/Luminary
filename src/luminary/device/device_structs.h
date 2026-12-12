@@ -55,8 +55,10 @@ struct DeviceCamera {
   vec3 pos;
   Quaternion rotation;
   float exposure;
-  float purkinje_kappa1;
-  float purkinje_kappa2;
+  float purkinje_rod_lm_coupling;
+  float purkinje_rod_s_coupling;
+  float purkinje_strength;
+  float purkinje_luminance_scale;
   float scale;
   float thin_lens_focal_length;
   float thin_lens_aperture_size;
@@ -75,7 +77,7 @@ struct DeviceCamera {
     float microlens_acceptance_angle;
   } sensor;
 } typedef DeviceCamera;
-LUM_STATIC_SIZE_ASSERT(DeviceCamera, 0x64u);
+LUM_STATIC_SIZE_ASSERT(DeviceCamera, 0x6Cu);
 
 struct DeviceCameraAux {
   uint32_t num_interfaces;

@@ -246,18 +246,19 @@ LUM_STATIC_SIZE_ASSERT(lum_builtin_enums, sizeof(LumBuiltinEnumValuePair) * LUM_
     LumBuiltinCameraSensor: LUM_BUILTIN_TYPE_CAMERASENSOR,                            \
     LuminaryTonemapParams: LUM_BUILTIN_TYPE_TONEMAPPARAMS)
 
-#define _LUM_BUILTIN_MEMBER_IMPL(base_struct, member_name, min_ver, max_ver, legacy) \
-  {.type        = _LUM_BUILTIN_C_TYPE_TO_BUILTIN_TYPE(base_struct, member_name),     \
-   .offset      = offsetof(base_struct, member_name),                                \
-   .name        = #member_name,                                                      \
-   .min_version = (min_ver),                                                         \
-   .max_version = (max_ver),                                                         \
+#define _LUM_BUILTIN_MEMBER_IMPL(base_struct, member_name, lum_name, min_ver, max_ver, legacy) \
+  {.type        = _LUM_BUILTIN_C_TYPE_TO_BUILTIN_TYPE(base_struct, member_name),               \
+   .offset      = offsetof(base_struct, member_name),                                          \
+   .name        = (lum_name),                                                                  \
+   .min_version = (min_ver),                                                                   \
+   .max_version = (max_ver),                                                                   \
    .parse_only  = (legacy)}
 
 #define _LUM_BUILTIN_MEMBER(base_struct, member_name, min_ver, max_ver) \
-  _LUM_BUILTIN_MEMBER_IMPL(base_struct, member_name, min_ver, max_ver, false)
+  _LUM_BUILTIN_MEMBER_IMPL(base_struct, member_name, #member_name, min_ver, max_ver, false)
 
-#define _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(member_name) _LUM_BUILTIN_MEMBER_IMPL(LumBuiltinCamera, member_name, 1, LUM_VERSION_CURRENT, true)
+#define _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(member_name) \
+  _LUM_BUILTIN_MEMBER_IMPL(LumBuiltinCamera, member_name, #member_name, 1, LUM_VERSION_CURRENT, true)
 
 static const LumBuiltinTypeMember _lum_builtin_member_rgbf[] = {
   _LUM_BUILTIN_MEMBER(LuminaryRGBF, r, 1, LUM_VERSION_CURRENT),
@@ -306,8 +307,12 @@ static const LumBuiltinTypeMember _lum_builtin_member_camera[] = {
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, glow_color, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, dithering, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinCamera, purkinje, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, purkinje_kappa1, 1, LUM_VERSION_CURRENT),
-  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, purkinje_kappa2, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, purkinje_rod_lm_coupling, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, purkinje_rod_s_coupling, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER_IMPL(LumBuiltinCamera, purkinje_rod_lm_coupling, "purkinje_kappa1", 1, LUM_VERSION_CURRENT, true),
+  _LUM_BUILTIN_MEMBER_IMPL(LumBuiltinCamera, purkinje_rod_s_coupling, "purkinje_kappa2", 1, LUM_VERSION_CURRENT, true),
+  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, purkinje_strength, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinCamera, purkinje_range_stops, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(use_color_correction),
   _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(color_correction),
   _LUM_BUILTIN_LEGACY_CAMERA_MEMBER(white_balance_red_cyan),
@@ -696,8 +701,10 @@ LuminaryResult lum_builtin_camera_init(LumBuiltinCamera* camera, uint32_t versio
   camera->agx_custom_power             = 1.0f;
   camera->agx_custom_saturation        = 1.0f;
   camera->purkinje                     = 1;
-  camera->purkinje_kappa1              = 0.2f;
-  camera->purkinje_kappa2              = 0.29f;
+  camera->purkinje_rod_lm_coupling     = 0.2f;
+  camera->purkinje_rod_s_coupling      = 0.29f;
+  camera->purkinje_strength            = 1.0f;
+  camera->purkinje_range_stops         = 0.0f;
   camera->use_color_correction         = 0;
   camera->color_correction.r           = 0.0f;
   camera->color_correction.g           = 0.0f;
@@ -1036,8 +1043,10 @@ LuminaryResult lum_builtin_camera_convert(const LumBuiltinCamera* camera, Lumina
   dst_camera->glow_color                   = camera->glow_color;
   dst_camera->dithering                    = camera->dithering;
   dst_camera->purkinje                     = camera->purkinje;
-  dst_camera->purkinje_kappa1              = camera->purkinje_kappa1;
-  dst_camera->purkinje_kappa2              = camera->purkinje_kappa2;
+  dst_camera->purkinje_rod_lm_coupling     = camera->purkinje_rod_lm_coupling;
+  dst_camera->purkinje_rod_s_coupling      = camera->purkinje_rod_s_coupling;
+  dst_camera->purkinje_strength            = camera->purkinje_strength;
+  dst_camera->purkinje_range_stops         = camera->purkinje_range_stops;
   dst_camera->tonemap_params               = camera->tonemap_params;
 
   dst_camera->lens_template = camera->lens_template;
@@ -1345,8 +1354,10 @@ LuminaryResult lum_builtin_camera_serialize(const LuminaryCamera* camera, LumBui
   dst_camera->glow_color                   = camera->glow_color;
   dst_camera->dithering                    = camera->dithering;
   dst_camera->purkinje                     = camera->purkinje;
-  dst_camera->purkinje_kappa1              = camera->purkinje_kappa1;
-  dst_camera->purkinje_kappa2              = camera->purkinje_kappa2;
+  dst_camera->purkinje_rod_lm_coupling     = camera->purkinje_rod_lm_coupling;
+  dst_camera->purkinje_rod_s_coupling      = camera->purkinje_rod_s_coupling;
+  dst_camera->purkinje_strength            = camera->purkinje_strength;
+  dst_camera->purkinje_range_stops         = camera->purkinje_range_stops;
   dst_camera->tonemap_params               = camera->tonemap_params;
 
   dst_camera->lens_template = camera->lens_template;

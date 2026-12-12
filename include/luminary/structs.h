@@ -228,8 +228,10 @@ LUMINARY_API struct LuminaryCamera {
   LuminaryRGBF glow_color;
   bool dithering;
   bool purkinje;
-  float purkinje_kappa1;
-  float purkinje_kappa2;
+  float purkinje_rod_lm_coupling;
+  float purkinje_rod_s_coupling;
+  float purkinje_strength;
+  float purkinje_range_stops;
   LuminaryTonemapParams tonemap_params;
   LuminaryLensTemplate lens_template;
   LuminaryCameraThinLens thin_lens;
