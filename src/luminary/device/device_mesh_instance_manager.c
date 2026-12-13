@@ -123,36 +123,48 @@ LuminaryResult device_mesh_instance_manager_add_mesh(
   uint32_t num_meshes;
   __FAILURE_HANDLE(array_get_num_elements(manager->meshes, &num_meshes));
 
-  if (manager->allocated_num_meshes != num_meshes) {
-    if (manager->vertices)
+  uint32_t first_mesh_id = num_meshes - 1;
+
+  if (num_meshes > manager->allocated_num_meshes) {
+    if (manager->allocated_num_meshes > 0) {
+      __FAILURE_HANDLE(device_staging_manager_execute(device->staging_manager));
+      CUDA_FAILURE_HANDLE(cuEventSynchronize(device->staging_manager->execution_event));
+
       __FAILURE_HANDLE(device_free(&manager->vertices));
-
-    if (manager->texture_triangles)
       __FAILURE_HANDLE(device_free(&manager->texture_triangles));
-
-    __FAILURE_HANDLE(device_malloc(&manager->vertices, sizeof(DeviceTriangleVertex*) * num_meshes));
-    __FAILURE_HANDLE(device_malloc(&manager->texture_triangles, sizeof(DeviceTriangleTexture*) * num_meshes));
-
-    DeviceTriangleVertex** vertices_direct_access;
-    __FAILURE_HANDLE(device_staging_manager_register_direct_access(
-      device->staging_manager, (DEVICE void*) manager->vertices, 0, sizeof(DeviceTriangleVertex*) * num_meshes,
-      (void**) &vertices_direct_access));
-
-    for (uint32_t mesh_id = 0; mesh_id < num_meshes; mesh_id++) {
-      vertices_direct_access[mesh_id] = DEVICE_PTR(manager->meshes[mesh_id]->vertices);
     }
 
-    DeviceTriangleVertex** texture_direct_access;
-    __FAILURE_HANDLE(device_staging_manager_register_direct_access(
-      device->staging_manager, (DEVICE void*) manager->texture_triangles, 0, sizeof(DeviceTriangleTexture*) * num_meshes,
-      (void**) &texture_direct_access));
+    const uint32_t capacity = (num_meshes <= UINT32_MAX / 2) ? num_meshes * 2 : UINT32_MAX;
+    __FAILURE_HANDLE(device_malloc(&manager->vertices, sizeof(DeviceTriangleVertex*) * capacity));
+    __FAILURE_HANDLE(device_malloc(&manager->texture_triangles, sizeof(DeviceTriangleTexture*) * capacity));
 
-    for (uint32_t mesh_id = 0; mesh_id < num_meshes; mesh_id++) {
-      texture_direct_access[mesh_id] = DEVICE_PTR(manager->meshes[mesh_id]->texture_triangles);
-    }
-
-    manager->allocated_num_meshes = num_meshes;
+    manager->allocated_num_meshes = capacity;
     *buffers_have_changed         = true;
+    first_mesh_id                 = 0;
+  }
+
+  const size_t pointer_count = num_meshes - first_mesh_id;
+
+  void* vertices_direct_access;
+  __FAILURE_HANDLE(device_staging_manager_register_direct_access(
+    device->staging_manager, (DEVICE void*) manager->vertices, sizeof(DeviceTriangleVertex*) * first_mesh_id,
+    sizeof(DeviceTriangleVertex*) * pointer_count, &vertices_direct_access));
+
+  for (uint32_t mesh_id = first_mesh_id; mesh_id < num_meshes; mesh_id++) {
+    DeviceTriangleVertex* vertices = DEVICE_PTR(manager->meshes[mesh_id]->vertices);
+    memcpy((uint8_t*) vertices_direct_access + sizeof(vertices) * (mesh_id - first_mesh_id), &vertices, sizeof(vertices));
+  }
+
+  void* texture_direct_access;
+  __FAILURE_HANDLE(device_staging_manager_register_direct_access(
+    device->staging_manager, (DEVICE void*) manager->texture_triangles, sizeof(DeviceTriangleTexture*) * first_mesh_id,
+    sizeof(DeviceTriangleTexture*) * pointer_count, &texture_direct_access));
+
+  for (uint32_t mesh_id = first_mesh_id; mesh_id < num_meshes; mesh_id++) {
+    DeviceTriangleTexture* texture_triangles = DEVICE_PTR(manager->meshes[mesh_id]->texture_triangles);
+    memcpy(
+      (uint8_t*) texture_direct_access + sizeof(texture_triangles) * (mesh_id - first_mesh_id), &texture_triangles,
+      sizeof(texture_triangles));
   }
 
   return LUMINARY_SUCCESS;
