@@ -1926,8 +1926,6 @@ static LuminaryResult _light_tree_queue_texture_integrations(LightTree* tree, co
 
       __FAILURE_HANDLE(array_push(&tree->integrator.tasks, &task));
     }
-
-    material->needs_reintegration = false;
   }
 
   return LUMINARY_SUCCESS;
@@ -1997,6 +1995,11 @@ static LuminaryResult _light_tree_integrate(LightTree* tree, Device* device) {
     LightTreeCacheTriangle* triangle = material_triangles + task->material_slot_tri_id;
 
     triangle->average_intensity = tree->integrator.intensities[task_id];
+
+    if (task->material_slot_tri_id == 0) {
+      const uint16_t material_id                             = mesh->materials[task->material_slot_id];
+      tree->cache.materials[material_id].needs_reintegration = false;
+    }
   }
 
   return LUMINARY_SUCCESS;

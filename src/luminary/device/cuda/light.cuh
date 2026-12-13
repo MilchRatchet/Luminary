@@ -262,6 +262,14 @@ LUMINARY_KERNEL void light_compute_intensity(const KernelArgsLightComputeIntensi
   const uint16_t material_id    = __float_as_uint(tri.w) & 0xFFFF;
   const DeviceMaterial material = load_material(device.ptrs.materials, material_id);
 
+  if (material.luminance_tex == TEXTURE_NONE) {
+    if (microtriangle_id == 0) {
+      args.dst_intensities[light_id] = 1.0f;
+    }
+
+    return;
+  }
+
   const float microtriangle_max1 = lights_get_max_emission(material, vertex_texture, edge1_texture, edge2_texture, microtriangle_id + 0);
   const float microtriangle_max2 = lights_get_max_emission(material, vertex_texture, edge1_texture, edge2_texture, microtriangle_id + 1);
 
