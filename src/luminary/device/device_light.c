@@ -1603,15 +1603,18 @@ static LuminaryResult _light_tree_update_cache_mesh(
       __FAILURE_HANDLE(array_destroy(cache->material_triangles + material_id));
     }
 
-    __FAILURE_HANDLE(array_clear(&cache->materials));
+    __FAILURE_HANDLE(array_clear(cache->materials));
+  }
+  else {
+    __FAILURE_HANDLE(array_create(&cache->materials, sizeof(uint16_t), 16));
   }
 
   if (cache->material_triangles) {
-    __FAILURE_HANDLE(array_clear(&cache->material_triangles));
+    __FAILURE_HANDLE(array_clear(cache->material_triangles));
   }
-
-  __FAILURE_HANDLE(array_create(&cache->materials, sizeof(uint16_t), 16));
-  __FAILURE_HANDLE(array_create(&cache->material_triangles, sizeof(LightTreeCacheTriangle*), 16));
+  else {
+    __FAILURE_HANDLE(array_create(&cache->material_triangles, sizeof(LightTreeCacheTriangle*), 16));
+  }
 
   ////////////////////////////////////////////////////////////////////
   // Generate triangle caches
