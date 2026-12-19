@@ -32,6 +32,14 @@ LUMINARY_FUNCTION void optix_write_out_gbuffer_meta(const DeviceTask task, Optix
   const uint16_t y  = pixel.y >> shift;
   const uint32_t ld = device.settings.width >> shift;
 
+  uint4* const dst = (uint4*) device.ptrs.gbuffer_meta + x + y * ld;
+
+  if ((device.state.undersampling & UNDERSAMPLING_FIRST_SAMPLE_MASK) == 0) {
+    const uint32_t existing_instance_id = __ldcg(&dst->x);
+    if (existing_instance_id <= HIT_TYPE_TRIANGLE_ID_LIMIT)
+      return;
+  }
+
   uint16_t material_id = MATERIAL_ID_INVALID;
   uint32_t instance_id = HIT_TYPE_INVALID;
 
@@ -63,7 +71,7 @@ LUMINARY_FUNCTION void optix_write_out_gbuffer_meta(const DeviceTask task, Optix
   data.z = (((uint32_t) meta_data.rel_hit_y_bfloat16) << 16) | (meta_data.rel_hit_x_bfloat16);
   data.w = (((uint32_t) meta_data.material_id) << 16) | (meta_data.rel_hit_z_bfloat16);
 
-  __stwt((uint4*) device.ptrs.gbuffer_meta + x + y * ld, data);
+  __stwt(dst, data);
 }
 
 ////////////////////////////////////////////////////////////////////

@@ -400,7 +400,11 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
   if (renderer->work_pending_valid && *renderer->work_pending == 0) {
     __FAILURE_HANDLE(_device_renderer_queue_adaptive_sampling_update(renderer, device, shared_callback_data));
 
-    if (allow_gbuffer_meta_query && device->gbuffer_meta_state == GBUFFER_META_STATE_NOT_READY) {
+    const bool is_last_undersampling_iteration =
+      undersampling_stage == 1 && (device->undersampling_state & UNDERSAMPLING_ITERATION_MASK) == 0;
+    if (
+      allow_gbuffer_meta_query
+      && (device->gbuffer_meta_state == GBUFFER_META_STATE_NOT_READY || (is_last_undersampling_iteration && device->gbuffer_meta_state == GBUFFER_META_STATE_READY))) {
       __FAILURE_HANDLE(device_query_gbuffer_meta(device));
     }
 

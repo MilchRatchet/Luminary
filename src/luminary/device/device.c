@@ -1397,6 +1397,19 @@ LuminaryResult device_start_render(Device* device, DeviceRendererQueueArgs* args
 
   device->gbuffer_meta_state = GBUFFER_META_STATE_NOT_READY;
 
+  bool recurring_outputs_enabled;
+  __FAILURE_HANDLE(device_output_get_recurring_enabled(device->context->output, &recurring_outputs_enabled));
+  if (recurring_outputs_enabled) {
+    const DeviceConstantMemory* constant_memory;
+    __FAILURE_HANDLE(device_constant_memory_manager_get_host_buffer(device->constant_memory, &constant_memory));
+
+    const uint16_t width  = constant_memory->settings.width >> (constant_memory->settings.supersampling + 1);
+    const uint16_t height = constant_memory->settings.height >> (constant_memory->settings.supersampling + 1);
+
+    __FAILURE_HANDLE(
+      device_memset(device->work_buffers->gbuffer_meta, 0xFF, 0, sizeof(GBufferMetaData) * width * height, device->stream_main));
+  }
+
   __FAILURE_HANDLE(device_constant_memory_manager_ensure_synced(device->constant_memory, device, device->stream_main));
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
