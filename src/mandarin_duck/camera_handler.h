@@ -11,7 +11,10 @@ struct CameraHandler {
   float camera_speed;
   CameraMode mode;
   LuminaryVec3 reference_pos;
+  LuminaryVec3 zoom_anchor;
+  LuminaryVec3 zoom_dir;
   float dist;
+  bool has_zoom_anchor;
 } typedef CameraHandler;
 
 void camera_handler_create(CameraHandler** camera_handler);

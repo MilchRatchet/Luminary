@@ -1,5 +1,7 @@
 #include "camera_handler.h"
 
+#include <math.h>
+
 void camera_handler_create(CameraHandler** camera_handler) {
   MD_CHECK_NULL_ARGUMENT(camera_handler);
 
@@ -13,14 +15,16 @@ void camera_handler_create(CameraHandler** camera_handler) {
 void camera_handler_set_mode(CameraHandler* camera_handler, CameraMode mode) {
   MD_CHECK_NULL_ARGUMENT(camera_handler);
 
-  camera_handler->mode = mode;
+  camera_handler->mode            = mode;
+  camera_handler->has_zoom_anchor = false;
 }
 
 void camera_handler_set_reference_pos(CameraHandler* camera_handler, LuminaryVec3 ref_pos) {
   MD_CHECK_NULL_ARGUMENT(camera_handler);
 
-  camera_handler->reference_pos = ref_pos;
-  camera_handler->dist          = sqrtf(ref_pos.x * ref_pos.x + ref_pos.y * ref_pos.y + ref_pos.z * ref_pos.z);
+  camera_handler->reference_pos   = ref_pos;
+  camera_handler->dist            = sqrtf(ref_pos.x * ref_pos.x + ref_pos.y * ref_pos.y + ref_pos.z * ref_pos.z);
+  camera_handler->has_zoom_anchor = false;
 }
 
 struct Quaternion {
@@ -149,26 +153,51 @@ static void _camera_handler_update_orbit(CameraHandler* camera_handler, Luminary
 }
 
 static void _camera_handler_update_zoom(CameraHandler* camera_handler, LuminaryHost* host, MouseState* mouse_state) {
+  const float motion = mouse_state->x_motion - mouse_state->y_motion;
+  if (motion == 0.0f)
+    return;
+
   LuminaryCamera camera;
   LUM_FAILURE_HANDLE(luminary_host_get_camera(host, &camera));
 
-  const LuminaryVec3 ref_pos = camera_handler->reference_pos;
+  if (camera_handler->has_zoom_anchor == false) {
+    const LuminaryVec3 ref_pos = camera_handler->reference_pos;
+    const float dist           = sqrtf(ref_pos.x * ref_pos.x + ref_pos.y * ref_pos.y + ref_pos.z * ref_pos.z);
 
-  const float scale     = sqrtf(ref_pos.x * ref_pos.x + ref_pos.y * ref_pos.y + ref_pos.z * ref_pos.z);
-  const float inv_scale = 1.0f / fmaxf(1.0f, scale);
+    if (isfinite(dist) == 0 || dist <= 0.0f)
+      return;
 
-  const float movement_scale = camera_handler->dist * inv_scale * (mouse_state->x_motion - mouse_state->y_motion) * 0.0025f;
+    const float inv_dist = 1.0f / dist;
 
-  const LuminaryVec3 movement =
-    (LuminaryVec3) {.x = ref_pos.x * movement_scale, .y = ref_pos.y * movement_scale, .z = ref_pos.z * movement_scale};
+    camera_handler->zoom_anchor.x = camera.pos.x + ref_pos.x;
+    camera_handler->zoom_anchor.y = camera.pos.y + ref_pos.y;
+    camera_handler->zoom_anchor.z = camera.pos.z + ref_pos.z;
 
-  camera.pos.x = camera.pos.x + movement.x;
-  camera.pos.y = camera.pos.y + movement.y;
-  camera.pos.z = camera.pos.z + movement.z;
+    camera_handler->zoom_dir.x = ref_pos.x * inv_dist;
+    camera_handler->zoom_dir.y = ref_pos.y * inv_dist;
+    camera_handler->zoom_dir.z = ref_pos.z * inv_dist;
 
-  camera_handler->reference_pos.x = camera_handler->reference_pos.x - movement.x;
-  camera_handler->reference_pos.y = camera_handler->reference_pos.y - movement.y;
-  camera_handler->reference_pos.z = camera_handler->reference_pos.z - movement.z;
+    camera_handler->dist            = dist;
+    camera_handler->has_zoom_anchor = true;
+  }
+
+  const float zoom_delta = fmaxf(-10.0f, fminf(10.0f, motion * 0.0025f));
+  const float min_dist   = fminf(camera_handler->dist, 1e-4f);
+  const float max_dist   = fmaxf(camera_handler->dist, 1e15f);
+  const float new_dist   = fminf(max_dist, fmaxf(min_dist, camera_handler->dist * expf(-zoom_delta)));
+
+  if (new_dist == camera_handler->dist)
+    return;
+
+  camera_handler->dist = new_dist;
+
+  camera_handler->reference_pos.x = camera_handler->zoom_dir.x * new_dist;
+  camera_handler->reference_pos.y = camera_handler->zoom_dir.y * new_dist;
+  camera_handler->reference_pos.z = camera_handler->zoom_dir.z * new_dist;
+
+  camera.pos.x = camera_handler->zoom_anchor.x - camera_handler->reference_pos.x;
+  camera.pos.y = camera_handler->zoom_anchor.y - camera_handler->reference_pos.y;
+  camera.pos.z = camera_handler->zoom_anchor.z - camera_handler->reference_pos.z;
 
   LUM_FAILURE_HANDLE(luminary_host_set_camera(host, &camera));
 }
