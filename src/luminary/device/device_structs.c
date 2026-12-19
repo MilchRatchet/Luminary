@@ -197,6 +197,14 @@ LuminaryResult device_struct_sky_convert(const Sky* sky, DeviceSky* device_sky) 
   device_sky->sun_pos.y = sun_y;
   device_sky->sun_pos.z = sun_z;
 
+  // Conservatively allow direct sun lighting whenever the sun disc could be above the horizon from up to 10 km elevation.
+  const double earth_horizon_dip  = acos((double) SKY_EARTH_RADIUS / ((double) SKY_EARTH_RADIUS + 10.0));
+  const double sun_angular_radius = asin((double) SKY_SUN_RADIUS / (double) SKY_SUN_DISTANCE);
+  const bool sun_below_horizon    = (sky->altitude + sun_angular_radius) < -earth_horizon_dip;
+
+  device_sky->sun_direct_lighting_enabled =
+    (sky->mode != LUMINARY_SKY_MODE_CONSTANT_COLOR) && (sky->sun_strength > 0.0f) && (sun_below_horizon == false);
+
   double moon_x = cos(sky->moon_azimuth) * cos(sky->moon_altitude);
   double moon_y = sin(sky->moon_altitude);
   double moon_z = sin(sky->moon_azimuth) * cos(sky->moon_altitude);

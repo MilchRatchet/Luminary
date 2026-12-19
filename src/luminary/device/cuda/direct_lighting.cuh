@@ -215,7 +215,7 @@ LUMINARY_FUNCTION bool direct_lighting_geometry_is_allowed(const uint32_t flags,
 LUMINARY_FUNCTION bool direct_lighting_sun_is_allowed(const DeviceTask& task, const DeviceTaskTrace& trace) {
   bool allow_sun_lighting = true;
 
-  allow_sun_lighting &= device.sky.mode != LUMINARY_SKY_MODE_CONSTANT_COLOR;
+  allow_sun_lighting &= device.sky.sun_direct_lighting_enabled != 0;
   allow_sun_lighting &= direct_lighting_is_rain_hit(trace) == false;
 
   return allow_sun_lighting;
@@ -224,7 +224,7 @@ LUMINARY_FUNCTION bool direct_lighting_sun_is_allowed(const DeviceTask& task, co
 LUMINARY_FUNCTION bool direct_lighting_sun_is_allowed(const MaterialContextVolume& ctx) {
   bool allow_sun_lighting = true;
 
-  allow_sun_lighting &= device.sky.mode != LUMINARY_SKY_MODE_CONSTANT_COLOR;
+  allow_sun_lighting &= device.sky.sun_direct_lighting_enabled != 0;
   allow_sun_lighting &= ctx.volume_type != VOLUME_TYPE_NONE;
 
   return allow_sun_lighting;

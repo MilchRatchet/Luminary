@@ -116,6 +116,7 @@ struct DeviceSky {
   uint32_t steps : 10;
   uint32_t aerial_perspective : 1;
   uint32_t mode : 2;
+  uint32_t sun_direct_lighting_enabled : 1;
 
   vec3 geometry_offset;
   float moon_tex_offset;

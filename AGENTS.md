@@ -18,3 +18,8 @@
 - Using fma instead of writing a * b + c is usually slower because the compiler contracts this operation already if it is faster. However, in rare cases it can be faster not to contract this expression but using fma would force the compiler to contract, resulting in slower code.
 - Target platforms are Nvidia SM75 and later.
 - The code is extremely performance oriented, so even very small things are relevant.
+
+# Testing
+
+- Performance test results can be noisy so do more than 1 run.
+- Prefer using device 1 or higher as device 0 is usually the display driver which will have less consistent render times.

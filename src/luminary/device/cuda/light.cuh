@@ -59,6 +59,14 @@ LUMINARY_FUNCTION void light_evaluate_candidate(
   if (light_triangle_sample_finalize(light, light_uv_packed, ctx.position, ray_random, ray, dist, solid_angle) == false)
     return;
 
+  if constexpr (TYPE == MATERIAL_GEOMETRY) {
+    if (MATERIAL_IS_SUBSTRATE_TRANSLUCENT(ctx.params.flags) == false) {
+      const vec3 face_normal = normal_unpack(ctx.face_normal);
+      if (dot_product(face_normal, ray) < eps || dot_product(ctx.normal, ray) <= 0.0f)
+        return;
+    }
+  }
+
   RGBF light_color = light_get_color(light);
 
   // TODO: When I improve the BSDF, I need to make sure that I handle correctly refraction BSDF sampled directions, they could be
