@@ -57,9 +57,14 @@ struct DeviceSkyHDRI {
   DeviceTextureObject shadow_tex_obj;
 } typedef DeviceSkyHDRI;
 
+typedef LuminaryResult (*SkyHDRIProgressCallback)(
+  void* user_data, const ARGB8* image, uint32_t width, uint32_t height, float progress);
+
 LuminaryResult sky_hdri_create(SkyHDRI** hdri);
 LuminaryResult sky_hdri_update(SkyHDRI* hdri, const Sky* sky, const Camera* camera);
-DEVICE_CTX_FUNC LuminaryResult sky_hdri_generate(SkyHDRI* hdri, Device* device);
+DEVICE_CTX_FUNC LuminaryResult sky_hdri_generate(
+  SkyHDRI* hdri, Device* device, LuminaryAuxiliaryOutputProperties preview_properties, SkyHDRIProgressCallback progress_callback,
+  void* user_data);
 LuminaryResult sky_hdri_destroy(SkyHDRI** hdri);
 
 struct DeviceSkyHDRIPtrs {

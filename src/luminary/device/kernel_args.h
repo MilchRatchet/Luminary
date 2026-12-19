@@ -54,6 +54,7 @@ struct KernelArgsSkyComputeHDRI {
   uint32_t ld_shadow;
   vec3 origin;
   uint32_t sample_count;
+  uint32_t pixel_offset;
 } typedef KernelArgsSkyComputeHDRI;
 
 struct KernelArgsSkyComputeTransmittanceLUT {
@@ -107,6 +108,17 @@ struct KernelArgsConvertRGBFToARGB8 {
   uint32_t height;
   uint8_t undersampling;
 } typedef KernelArgsConvertRGBFToARGB8;
+
+struct KernelArgsConvertTextureRGBFToARGB8 {
+  float4* src;
+  ARGB8* dst;
+  uint32_t src_width;
+  uint32_t src_height;
+  uint32_t src_ld;
+  uint32_t dst_width;
+  uint32_t dst_height;
+  uint32_t completed_pixels;
+} typedef KernelArgsConvertTextureRGBFToARGB8;
 
 struct KernelArgsPostImageDownsample {
   const float* src;

@@ -171,7 +171,7 @@ LUMINARY_KERNEL void tasks_create() {
     throughput.record        = record_pack(camera_result.weight);
     throughput.results_index = task_result_base_address;
     throughput.flags         = STATE_FLAG_DELTA_PATH | STATE_FLAG_CAMERA_DIRECTION
-                       | ((device.settings.first_hit_split_count_minus_one != 0) ? STATE_FLAG_SPLIT_ALLOWED : 0u);
+                               | ((device.settings.first_hit_split_count_minus_one != 0) ? STATE_FLAG_SPLIT_ALLOWED : 0u);
 
     task_throughput_store(task_base_address, throughput);
 
@@ -345,7 +345,7 @@ LUMINARY_KERNEL void tasks_create_adaptive_sampling() {
     throughput.record        = record_pack(camera_result.weight);
     throughput.results_index = task_result_base_address;
     throughput.flags         = STATE_FLAG_DELTA_PATH | STATE_FLAG_CAMERA_DIRECTION
-                       | ((device.settings.first_hit_split_count_minus_one != 0) ? STATE_FLAG_SPLIT_ALLOWED : 0u);
+                               | ((device.settings.first_hit_split_count_minus_one != 0) ? STATE_FLAG_SPLIT_ALLOWED : 0u);
 
     task_throughput_store(task_base_address, throughput);
 
@@ -472,7 +472,7 @@ LUMINARY_KERNEL void tasks_sort() {
     if (warp_task_count > 0)
       atomicAdd(device.ptrs.resident_task_count, warp_task_count);
   }
-  uint32_t thread_shift            = WARP_SIZE - 1 - thread_id_in_warp;
+  uint32_t thread_shift = WARP_SIZE - 1 - thread_id_in_warp;
 
   uint32_t read_thread_counts[SHADING_TASK_INDEX_TOTAL];
 
@@ -679,6 +679,59 @@ LUMINARY_KERNEL void convert_RGBF_to_ARGB8(const KernelArgsConvertRGBFToARGB8 ar
     converted_pixel.b = (uint8_t) pixel.b;
 
     args.dst[x + y * args.width] = converted_pixel;
+
+    id += blockDim.x * gridDim.x;
+  }
+}
+
+LUMINARY_KERNEL void convert_texture_RGBF_to_ARGB8(const KernelArgsConvertTextureRGBFToARGB8 args) {
+  uint32_t id = THREAD_ID;
+
+  const uint32_t amount = args.dst_width * args.dst_height;
+
+  while (id < amount) {
+    const uint32_t dst_y = id / args.dst_width;
+    const uint32_t dst_x = id - dst_y * args.dst_width;
+
+    const uint32_t x_begin = (uint32_t) (((uint64_t) dst_x * args.src_width) / args.dst_width);
+    const uint32_t y_begin = (uint32_t) (((uint64_t) dst_y * args.src_height) / args.dst_height);
+    const uint32_t x_end   = max(x_begin + 1u, (uint32_t) (((uint64_t) (dst_x + 1u) * args.src_width) / args.dst_width));
+    const uint32_t y_end   = max(y_begin + 1u, (uint32_t) (((uint64_t) (dst_y + 1u) * args.src_height) / args.dst_height));
+
+    const uint32_t stride_x = max(1u, (x_end - x_begin) / 4u);
+    const uint32_t stride_y = max(1u, (y_end - y_begin) / 4u);
+
+    RGBF sum         = splat_color(0.0f);
+    uint32_t samples = 0;
+
+    for (uint32_t sy = y_begin; sy < y_end && sy < args.src_height; sy += stride_y) {
+      for (uint32_t sx = x_begin; sx < x_end && sx < args.src_width; sx += stride_x) {
+        const uint32_t src_pixel_id = sx + sy * args.src_width;
+
+        if (src_pixel_id < args.completed_pixels) {
+          const float4 raw = __ldg(args.src + sx + sy * args.src_ld);
+
+          RGBF linear = get_color(fmaxf(raw.x, 0.0f), fmaxf(raw.y, 0.0f), fmaxf(raw.z, 0.0f));
+
+          linear = tonemap_agx(linear);
+
+          const RGBF srgb = color_linear_to_sRGB(linear);
+          sum             = add_color(sum, srgb);
+        }
+
+        samples++;
+      }
+    }
+
+    const float inv_samples = (samples > 0) ? (1.0f / (float) samples) : 0.0f;
+
+    ARGB8 converted_pixel;
+    converted_pixel.a = 0xFF;
+    converted_pixel.r = (uint8_t) fmaxf(0.0f, fminf(255.0f, sum.r * inv_samples * 255.0f + 0.5f));
+    converted_pixel.g = (uint8_t) fmaxf(0.0f, fminf(255.0f, sum.g * inv_samples * 255.0f + 0.5f));
+    converted_pixel.b = (uint8_t) fmaxf(0.0f, fminf(255.0f, sum.b * inv_samples * 255.0f + 0.5f));
+
+    args.dst[id] = converted_pixel;
 
     id += blockDim.x * gridDim.x;
   }

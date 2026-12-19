@@ -6,6 +6,8 @@
 
 struct OutputDescriptor {
   bool is_recurring_output;
+  bool is_auxiliary_output;
+  uint32_t auxiliary_output_type;
   uint32_t device_index;
   uint64_t output_request_id;
   uint32_t promise_handle;
@@ -15,6 +17,7 @@ struct OutputDescriptor {
     uint32_t sample_count;
     bool is_first_output;
     float time;
+    float progress;
   } meta_data;
   VaultHandle* data_handle;
 } typedef OutputDescriptor;

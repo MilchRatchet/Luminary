@@ -59,7 +59,7 @@ LUMINARY_FUNCTION float sky_hdri_warp_apply_median_of_means(float buckets[], con
 }
 
 LUMINARY_KERNEL void sky_compute_hdri(const KernelArgsSkyComputeHDRI args) {
-  const uint32_t pixel_id = WARP_ID;
+  const uint32_t pixel_id = WARP_ID + args.pixel_offset;
 
   if (pixel_id >= args.dim * args.dim)
     return;

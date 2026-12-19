@@ -151,7 +151,9 @@ LuminaryResult device_update_light_tree_data(Device* device, LightTree* tree);
 LuminaryResult device_unload_light_tree(Device* device, LightTree* tree);
 LuminaryResult device_build_sky_lut(Device* device, SkyLUT* sky_lut);
 LuminaryResult device_update_sky_lut(Device* device, const SkyLUT* sky_lut);
-LuminaryResult device_build_sky_hdri(Device* device, SkyHDRI* sky_hdri);
+LuminaryResult device_build_sky_hdri(
+  Device* device, SkyHDRI* sky_hdri, LuminaryAuxiliaryOutputProperties preview_properties, SkyHDRIProgressCallback progress_callback,
+  void* user_data);
 LuminaryResult device_update_sky_hdri(Device* device, const SkyHDRI* sky_hdri);
 LuminaryResult device_update_sky_stars(Device* device, const SkyStars* sky_stars);
 LuminaryResult device_build_bsdf_lut(Device* device, BSDFLUT* bsdf_lut);

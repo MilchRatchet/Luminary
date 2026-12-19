@@ -3,6 +3,7 @@
 #include "display.h"
 #include "window.h"
 #include "windows/about.h"
+#include "windows/auxiliary_output.h"
 #include "windows/caption_controls.h"
 #include "windows/entity_properties.h"
 #include "windows/frametime.h"
@@ -46,6 +47,11 @@ static void _user_interface_setup(UserInterface* ui) {
   window_renderer_status_create(&window_renderer_status);
 
   LUM_FAILURE_HANDLE(array_push(&ui->windows, &window_renderer_status));
+
+  Window* window_auxiliary_output;
+  window_auxiliary_output_create(&window_auxiliary_output);
+
+  LUM_FAILURE_HANDLE(array_push(&ui->windows, &window_auxiliary_output));
 
   Window* window_sidebar_entities;
   window_sidebar_create(&window_sidebar_entities, WINDOW_SIDEBAR_TYPE_ENTITY_PROPERTIES);

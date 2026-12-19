@@ -77,6 +77,10 @@ LUMINARY_API LuminaryResult luminary_host_get_queue_worker_time(const LuminaryHo
 
 LUMINARY_API LuminaryResult luminary_host_get_output_properties(LuminaryHost* host, LuminaryOutputProperties* properties);
 LUMINARY_API LuminaryResult luminary_host_set_output_properties(LuminaryHost* host, LuminaryOutputProperties properties);
+LUMINARY_API LuminaryResult luminary_host_get_auxiliary_output_properties(
+  LuminaryHost* host, LuminaryAuxiliaryOutputType auxiliary_type, LuminaryAuxiliaryOutputProperties* properties);
+LUMINARY_API LuminaryResult luminary_host_set_auxiliary_output_properties(
+  LuminaryHost* host, LuminaryAuxiliaryOutputType auxiliary_type, LuminaryAuxiliaryOutputProperties properties);
 
 /* Requests an image and returns a readiness promise and a request handle. Release the promise with luminary_promise_release.
  * Do not hold the scene lock or destroy the host while awaiting the output. */
@@ -95,6 +99,15 @@ LUMINARY_API LuminaryResult
  * @param output_handle The destination the handle will be written to.
  */
 LUMINARY_API LuminaryResult luminary_host_acquire_output(LuminaryHost* host, LuminaryOutputHandle* output_handle);
+/*
+ * Returns handle to the latest auxiliary recurring output of the given type, or LUMINARY_OUTPUT_HANDLE_INVALID if none is active.
+ * Every valid handle acquired must be released by calling luminary_host_release_output.
+ * @param host Host instance.
+ * @param auxiliary_type Auxiliary output type.
+ * @param output_handle The destination the handle will be written to.
+ */
+LUMINARY_API LuminaryResult luminary_host_acquire_auxiliary_output(
+  LuminaryHost* host, LuminaryAuxiliaryOutputType auxiliary_type, LuminaryOutputHandle* output_handle);
 LUMINARY_API LuminaryResult luminary_host_get_image(LuminaryHost* host, LuminaryOutputHandle output_handle, LuminaryImage* image);
 LUMINARY_API LuminaryResult luminary_host_release_output(LuminaryHost* host, LuminaryOutputHandle output_handle);
 

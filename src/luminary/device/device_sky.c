@@ -283,7 +283,9 @@ LuminaryResult sky_hdri_update(SkyHDRI* hdri, const Sky* sky, const Camera* came
   return LUMINARY_SUCCESS;
 }
 
-static LuminaryResult _sky_hdri_compute(SkyHDRI* hdri, Device* device) {
+static LuminaryResult _sky_hdri_compute(
+  SkyHDRI* hdri, Device* device, LuminaryAuxiliaryOutputProperties preview_properties, SkyHDRIProgressCallback progress_callback,
+  void* user_data) {
   __CHECK_NULL_ARGUMENT(hdri);
   __CHECK_NULL_ARGUMENT(device);
 
@@ -303,13 +305,72 @@ static LuminaryResult _sky_hdri_compute(SkyHDRI* hdri, Device* device) {
   args.ld_shadow    = device_hdri->shadow_tex->pitch / device_hdri->shadow_tex->pixel_size;
   args.origin       = hdri->origin;
   args.sample_count = hdri->sample_count;
+  args.pixel_offset = 0;
 
-  const uint32_t num_pixels = hdri->width * hdri->height;
+  const uint32_t num_pixels      = hdri->width * hdri->height;
+  const uint32_t warps_per_block = MAX_THREADS_PER_BLOCK / WARP_SIZE;
+  const uint32_t num_blocks      = (num_pixels + warps_per_block - 1) / warps_per_block;
 
-  const uint32_t num_blocks = (num_pixels * 32 + MAX_THREADS_PER_BLOCK - 1) / MAX_THREADS_PER_BLOCK;
+  const uint32_t target_chunks = 32;
+  const uint32_t min_blocks    = max(device->properties.sm_count, 1u);
+  const uint32_t chunk_blocks  = max((num_blocks + target_chunks - 1) / target_chunks, min_blocks);
 
-  __FAILURE_HANDLE(kernel_execute_custom(
-    device->cuda_kernels[CUDA_KERNEL_TYPE_SKY_COMPUTE_HDRI], MAX_THREADS_PER_BLOCK, 1, 1, num_blocks, 1, 1, &args, device->stream_main));
+  const bool emit_preview = (progress_callback != (SkyHDRIProgressCallback) 0) && preview_properties.enabled && preview_properties.width > 0
+                            && preview_properties.height > 0;
+
+  DEVICE ARGB8* device_preview_buffer = (DEVICE ARGB8*) 0;
+  ARGB8* host_preview_buffer          = (ARGB8*) 0;
+  size_t preview_buffer_size          = 0;
+
+  if (emit_preview) {
+    preview_buffer_size = (size_t) preview_properties.width * preview_properties.height * sizeof(ARGB8);
+    __FAILURE_HANDLE(device_malloc(&device_preview_buffer, preview_buffer_size));
+    __FAILURE_HANDLE(host_malloc(&host_preview_buffer, preview_buffer_size));
+  }
+
+  for (uint32_t block_offset = 0; block_offset < num_blocks; block_offset += chunk_blocks) {
+    const uint32_t current_blocks = min(chunk_blocks, num_blocks - block_offset);
+    args.pixel_offset             = block_offset * warps_per_block;
+
+    __FAILURE_HANDLE(kernel_execute_custom(
+      device->cuda_kernels[CUDA_KERNEL_TYPE_SKY_COMPUTE_HDRI], MAX_THREADS_PER_BLOCK, 1, 1, current_blocks, 1, 1, &args,
+      device->stream_main));
+
+    if (emit_preview) {
+      const uint32_t completed_pixels = min((block_offset + current_blocks) * warps_per_block, num_pixels);
+      const float progress            = (float) completed_pixels / (float) num_pixels;
+
+      KernelArgsConvertTextureRGBFToARGB8 convert_args;
+      convert_args.src              = DEVICE_PTR(device_hdri->color_tex->cuda_memory);
+      convert_args.dst              = DEVICE_PTR(device_preview_buffer);
+      convert_args.src_width        = hdri->width;
+      convert_args.src_height       = hdri->height;
+      convert_args.src_ld           = args.ld_color;
+      convert_args.dst_width        = preview_properties.width;
+      convert_args.dst_height       = preview_properties.height;
+      convert_args.completed_pixels = completed_pixels;
+
+      const uint32_t preview_pixels = preview_properties.width * preview_properties.height;
+      const uint32_t preview_blocks = (preview_pixels + MAX_THREADS_PER_BLOCK - 1) / MAX_THREADS_PER_BLOCK;
+
+      __FAILURE_HANDLE(kernel_execute_custom(
+        device->cuda_kernels[CUDA_KERNEL_TYPE_CONVERT_TEXTURE_RGBF_TO_ARGB8], MAX_THREADS_PER_BLOCK, 1, 1, preview_blocks, 1, 1,
+        &convert_args, device->stream_main));
+
+      __FAILURE_HANDLE(device_download(host_preview_buffer, device_preview_buffer, 0, preview_buffer_size, device->stream_main));
+      CUDA_FAILURE_HANDLE(cuStreamSynchronize(device->stream_main));
+
+      __FAILURE_HANDLE(progress_callback(user_data, host_preview_buffer, preview_properties.width, preview_properties.height, progress));
+    }
+  }
+
+  if (device_preview_buffer != (DEVICE ARGB8*) 0) {
+    __FAILURE_HANDLE(device_free(&device_preview_buffer));
+  }
+
+  if (host_preview_buffer != (ARGB8*) 0) {
+    __FAILURE_HANDLE(host_free(&host_preview_buffer));
+  }
 
   __FAILURE_HANDLE(device_download2D(
     hdri->color_tex->data, device_hdri->color_tex->cuda_memory, device_hdri->color_tex->pitch, hdri->width * sizeof(RGBAF), hdri->height,
@@ -323,7 +384,9 @@ static LuminaryResult _sky_hdri_compute(SkyHDRI* hdri, Device* device) {
   return LUMINARY_SUCCESS;
 }
 
-DEVICE_CTX_FUNC LuminaryResult sky_hdri_generate(SkyHDRI* hdri, Device* device) {
+DEVICE_CTX_FUNC LuminaryResult sky_hdri_generate(
+  SkyHDRI* hdri, Device* device, LuminaryAuxiliaryOutputProperties preview_properties, SkyHDRIProgressCallback progress_callback,
+  void* user_data) {
   __CHECK_NULL_ARGUMENT(hdri);
   __CHECK_NULL_ARGUMENT(device);
 
@@ -361,7 +424,7 @@ DEVICE_CTX_FUNC LuminaryResult sky_hdri_generate(SkyHDRI* hdri, Device* device) 
         __FAILURE_HANDLE(host_malloc(&hdri->shadow_tex->data, hdri->shadow_tex->width * sizeof(float) * hdri->shadow_tex->height));
       }
 
-      __FAILURE_HANDLE(_sky_hdri_compute(hdri, device));
+      __FAILURE_HANDLE(_sky_hdri_compute(hdri, device, preview_properties, progress_callback, user_data));
     }
 
     hdri->sky_is_dirty = false;

@@ -986,7 +986,9 @@ LuminaryResult device_update_sky_lut(Device* device, const SkyLUT* sky_lut) {
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult device_build_sky_hdri(Device* device, SkyHDRI* sky_hdri) {
+LuminaryResult device_build_sky_hdri(
+  Device* device, SkyHDRI* sky_hdri, LuminaryAuxiliaryOutputProperties preview_properties, SkyHDRIProgressCallback progress_callback,
+  void* user_data) {
   __CHECK_NULL_ARGUMENT(device);
   __CHECK_NULL_ARGUMENT(sky_hdri);
 
@@ -994,7 +996,7 @@ LuminaryResult device_build_sky_hdri(Device* device, SkyHDRI* sky_hdri) {
 
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
 
-  __FAILURE_HANDLE(sky_hdri_generate(sky_hdri, device));
+  __FAILURE_HANDLE(sky_hdri_generate(sky_hdri, device, preview_properties, progress_callback, user_data));
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 

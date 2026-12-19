@@ -1,5 +1,7 @@
 #include "mandarin_duck.h"
 
+#include "windows/auxiliary_output.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -19,6 +21,15 @@ static void _mandarin_duck_update_host_output_props(LuminaryHost* host) {
   properties.height  = settings.height;
 
   LUM_FAILURE_HANDLE(luminary_host_set_output_properties(host, properties));
+
+  LuminaryAuxiliaryOutputProperties aux_properties;
+  memset(&aux_properties, 0, sizeof(LuminaryAuxiliaryOutputProperties));
+
+  aux_properties.enabled = true;
+  aux_properties.width   = AUX_PREVIEW_WIDTH;
+  aux_properties.height  = AUX_PREVIEW_HEIGHT;
+
+  LUM_FAILURE_HANDLE(luminary_host_set_auxiliary_output_properties(host, LUMINARY_AUXILIARY_OUTPUT_SKY_HDRI, aux_properties));
 }
 
 static void _mandarin_duck_handle_file_drop(MandarinDuck* duck, LuminaryHost* host, DisplayFileDrop* file_drop_array) {

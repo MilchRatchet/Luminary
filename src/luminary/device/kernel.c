@@ -53,6 +53,8 @@ static const CUDAKernelConfig cuda_kernel_configs[CUDA_KERNEL_TYPE_COUNT] = {
     {.name = "accumulation_generate_result_undersampling", .param_size = sizeof(KernelArgsAccumulationGenerateResult)},
   [CUDA_KERNEL_TYPE_GENERATE_FINAL_IMAGE]  = {.name = "generate_final_image", .param_size = sizeof(KernelArgsGenerateFinalImage)},
   [CUDA_KERNEL_TYPE_CONVERT_RGBF_TO_ARGB8] = {.name = "convert_RGBF_to_ARGB8", .param_size = sizeof(KernelArgsConvertRGBFToARGB8)},
+  [CUDA_KERNEL_TYPE_CONVERT_TEXTURE_RGBF_TO_ARGB8] =
+    {.name = "convert_texture_RGBF_to_ARGB8", .param_size = sizeof(KernelArgsConvertTextureRGBFToARGB8)},
   [CUDA_KERNEL_TYPE_POST_IMAGE_DOWNSAMPLE] = {.name = "post_image_downsample", .param_size = sizeof(KernelArgsPostImageDownsample)},
   [CUDA_KERNEL_TYPE_POST_IMAGE_UPSAMPLE]   = {.name = "post_image_upsample", .param_size = sizeof(KernelArgsPostImageUpsample)},
   [CUDA_KERNEL_TYPE_OMM_LEVEL_0_FORMAT_4]  = {.name = "omm_level_0_format_4", .param_size = sizeof(KernelArgsOMMLevel0Format4)},

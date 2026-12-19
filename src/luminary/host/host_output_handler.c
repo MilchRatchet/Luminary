@@ -18,6 +18,14 @@ LuminaryResult output_handler_create(OutputHandler** output) {
   __FAILURE_HANDLE(array_create(&(*output)->objects, sizeof(OutputObject), 16));
   __FAILURE_HANDLE(array_create(&(*output)->promises, sizeof(OutputPromiseSlot), 16));
 
+  for (uint32_t type = 0; type < LUMINARY_AUXILIARY_OUTPUT_COUNT; type++) {
+    (*output)->auxiliary_properties[type] = (LuminaryAuxiliaryOutputProperties) {
+      .enabled = false,
+      .width   = 512,
+      .height  = 512,
+    };
+  }
+
   return LUMINARY_SUCCESS;
 }
 
@@ -37,6 +45,49 @@ LuminaryResult output_handler_set_properties(OutputHandler* output, OutputProper
   __FAILURE_HANDLE_CRITICAL(mutex_lock(output->mutex));
 
   output->properties = properties;
+
+  __FAILURE_HANDLE_UNLOCK_CRITICAL();
+  __FAILURE_HANDLE(mutex_unlock(output->mutex));
+
+  __FAILURE_HANDLE_CHECK_CRITICAL();
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult output_handler_get_auxiliary_properties(
+  OutputHandler* output, uint32_t auxiliary_type, LuminaryAuxiliaryOutputProperties* properties) {
+  __CHECK_NULL_ARGUMENT(output);
+  __CHECK_NULL_ARGUMENT(properties);
+
+  if (auxiliary_type >= LUMINARY_AUXILIARY_OUTPUT_COUNT) {
+    __RETURN_ERROR(LUMINARY_ERROR_INVALID_API_ARGUMENT, "Invalid auxiliary output type %u.", auxiliary_type);
+  }
+
+  __FAILURE_HANDLE_LOCK_CRITICAL();
+  __FAILURE_HANDLE_CRITICAL(mutex_lock(output->mutex));
+
+  *properties = output->auxiliary_properties[auxiliary_type];
+
+  __FAILURE_HANDLE_UNLOCK_CRITICAL();
+  __FAILURE_HANDLE(mutex_unlock(output->mutex));
+
+  __FAILURE_HANDLE_CHECK_CRITICAL();
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult output_handler_set_auxiliary_properties(
+  OutputHandler* output, uint32_t auxiliary_type, LuminaryAuxiliaryOutputProperties properties) {
+  __CHECK_NULL_ARGUMENT(output);
+
+  if (auxiliary_type >= LUMINARY_AUXILIARY_OUTPUT_COUNT) {
+    __RETURN_ERROR(LUMINARY_ERROR_INVALID_API_ARGUMENT, "Invalid auxiliary output type %u.", auxiliary_type);
+  }
+
+  __FAILURE_HANDLE_LOCK_CRITICAL();
+  __FAILURE_HANDLE_CRITICAL(mutex_lock(output->mutex));
+
+  output->auxiliary_properties[auxiliary_type] = properties;
 
   __FAILURE_HANDLE_UNLOCK_CRITICAL();
   __FAILURE_HANDLE(mutex_unlock(output->mutex));
@@ -124,7 +175,10 @@ LuminaryResult output_handler_acquire_recurring(OutputHandler* output, uint32_t*
     if (object->descriptor.meta_data.width != output->properties.width || object->descriptor.meta_data.height != output->properties.height)
       continue;
 
-    // Standard acquire function cannot return outputs generated from requests.
+    // Standard acquire function cannot return auxiliary outputs or outputs generated from requests.
+    if (object->descriptor.is_auxiliary_output)
+      continue;
+
     if (object->promise_reference != OUTPUT_HANDLE_INVALID)
       continue;
 
@@ -137,6 +191,84 @@ LuminaryResult output_handler_acquire_recurring(OutputHandler* output, uint32_t*
   }
 
   *handle = latest_handle;
+
+  __FAILURE_HANDLE_UNLOCK_CRITICAL();
+  __FAILURE_HANDLE(mutex_unlock(output->mutex));
+
+  __FAILURE_HANDLE_CHECK_CRITICAL();
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult output_handler_acquire_auxiliary_recurring(OutputHandler* output, uint32_t auxiliary_type, uint32_t* handle) {
+  __CHECK_NULL_ARGUMENT(output);
+  __CHECK_NULL_ARGUMENT(handle);
+
+  if (auxiliary_type >= LUMINARY_AUXILIARY_OUTPUT_COUNT) {
+    __RETURN_ERROR(LUMINARY_ERROR_INVALID_API_ARGUMENT, "Invalid auxiliary output type %u.", auxiliary_type);
+  }
+
+  __FAILURE_HANDLE_LOCK_CRITICAL();
+  __FAILURE_HANDLE_CRITICAL(mutex_lock(output->mutex));
+
+  uint32_t latest_handle = OUTPUT_HANDLE_INVALID;
+
+  if (output->auxiliary_active[auxiliary_type] && output->auxiliary_properties[auxiliary_type].enabled) {
+    const uint32_t expected_width  = output->auxiliary_properties[auxiliary_type].width;
+    const uint32_t expected_height = output->auxiliary_properties[auxiliary_type].height;
+    uint64_t latest_time_stamp     = 0;
+
+    uint32_t num_outputs;
+    __FAILURE_HANDLE_CRITICAL(array_get_num_elements(output->objects, &num_outputs));
+
+    for (uint32_t output_id = 0; output_id < num_outputs; output_id++) {
+      OutputObject* object = output->objects + output_id;
+
+      if (object->populated == false)
+        continue;
+
+      if (object->descriptor.is_auxiliary_output == false)
+        continue;
+
+      if (object->descriptor.auxiliary_output_type != auxiliary_type)
+        continue;
+
+      if (object->descriptor.meta_data.width != expected_width || object->descriptor.meta_data.height != expected_height)
+        continue;
+
+      if (object->time_stamp <= latest_time_stamp)
+        continue;
+
+      latest_handle     = output_id;
+      latest_time_stamp = object->time_stamp;
+    }
+
+    if (latest_handle != OUTPUT_HANDLE_INVALID) {
+      output->objects[latest_handle].reference_count++;
+    }
+  }
+
+  *handle = latest_handle;
+
+  __FAILURE_HANDLE_UNLOCK_CRITICAL();
+  __FAILURE_HANDLE(mutex_unlock(output->mutex));
+
+  __FAILURE_HANDLE_CHECK_CRITICAL();
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult output_handler_set_auxiliary_active(OutputHandler* output, uint32_t auxiliary_type, bool active) {
+  __CHECK_NULL_ARGUMENT(output);
+
+  if (auxiliary_type >= LUMINARY_AUXILIARY_OUTPUT_COUNT) {
+    __RETURN_ERROR(LUMINARY_ERROR_INVALID_API_ARGUMENT, "Invalid auxiliary output type %u.", auxiliary_type);
+  }
+
+  __FAILURE_HANDLE_LOCK_CRITICAL();
+  __FAILURE_HANDLE_CRITICAL(mutex_lock(output->mutex));
+
+  output->auxiliary_active[auxiliary_type] = active;
 
   __FAILURE_HANDLE_UNLOCK_CRITICAL();
   __FAILURE_HANDLE(mutex_unlock(output->mutex));
@@ -285,6 +417,13 @@ static LuminaryResult _output_handler_get_handle_for_write(OutputHandler* output
     if (object->promise_reference != OUTPUT_HANDLE_INVALID)
       continue;
 
+    // Keep auxiliary recurring outputs strictly isolated from standard outputs and from other auxiliary types.
+    if (object->descriptor.is_auxiliary_output != descriptor.is_auxiliary_output)
+      continue;
+
+    if (descriptor.is_auxiliary_output && object->descriptor.auxiliary_output_type != descriptor.auxiliary_output_type)
+      continue;
+
     // Handles that use other dimensions are always eligible for overwriting.
     const bool handle_is_still_valid = ((object->descriptor.meta_data.width == descriptor.meta_data.width)
                                         && (object->descriptor.meta_data.height == descriptor.meta_data.height))
@@ -352,12 +491,14 @@ LuminaryResult output_handler_acquire_new(OutputHandler* output, OutputDescripto
       host_malloc(&output->objects[selected_handle].data, sizeof(ARGB8) * descriptor.meta_data.width * descriptor.meta_data.height));
   }
 
-  selected_output->populated                      = false;
-  selected_output->allocated                      = true;
-  selected_output->reference_count                = 1;
-  selected_output->descriptor.is_recurring_output = descriptor.is_recurring_output;
-  selected_output->descriptor.meta_data           = descriptor.meta_data;
-  selected_output->promise_reference              = OUTPUT_HANDLE_INVALID;
+  selected_output->populated                        = false;
+  selected_output->allocated                        = true;
+  selected_output->reference_count                  = 1;
+  selected_output->descriptor.is_recurring_output   = descriptor.is_recurring_output;
+  selected_output->descriptor.is_auxiliary_output   = descriptor.is_auxiliary_output;
+  selected_output->descriptor.auxiliary_output_type = descriptor.auxiliary_output_type;
+  selected_output->descriptor.meta_data             = descriptor.meta_data;
+  selected_output->promise_reference                = OUTPUT_HANDLE_INVALID;
 
   *handle = selected_handle;
 
@@ -416,12 +557,14 @@ LuminaryResult output_handler_acquire_from_request_new(OutputHandler* output, Ou
       host_malloc(&output->objects[selected_handle].data, sizeof(ARGB8) * descriptor.meta_data.width * descriptor.meta_data.height));
   }
 
-  selected_output->populated                      = false;
-  selected_output->allocated                      = true;
-  selected_output->reference_count                = 1;
-  selected_output->descriptor.is_recurring_output = descriptor.is_recurring_output;
-  selected_output->descriptor.meta_data           = descriptor.meta_data;
-  selected_output->promise_reference              = promise_handle;
+  selected_output->populated                        = false;
+  selected_output->allocated                        = true;
+  selected_output->reference_count                  = 1;
+  selected_output->descriptor.is_recurring_output   = descriptor.is_recurring_output;
+  selected_output->descriptor.is_auxiliary_output   = descriptor.is_auxiliary_output;
+  selected_output->descriptor.auxiliary_output_type = descriptor.auxiliary_output_type;
+  selected_output->descriptor.meta_data             = descriptor.meta_data;
+  selected_output->promise_reference                = promise_handle;
 
   *handle = selected_handle;
 
@@ -499,7 +642,8 @@ LuminaryResult output_handler_get_image(OutputHandler* output, uint32_t handle, 
     .height                 = object->descriptor.meta_data.height,
     .ld                     = object->descriptor.meta_data.width,
     .meta_data.time         = object->descriptor.meta_data.time,
-    .meta_data.sample_count = object->descriptor.meta_data.sample_count};
+    .meta_data.sample_count = object->descriptor.meta_data.sample_count,
+    .meta_data.progress     = object->descriptor.meta_data.progress};
 
   __FAILURE_HANDLE_UNLOCK_CRITICAL();
   __FAILURE_HANDLE(mutex_unlock(output->mutex));

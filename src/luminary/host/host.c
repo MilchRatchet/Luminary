@@ -1181,6 +1181,29 @@ LuminaryResult luminary_host_set_output_properties(Host* host, LuminaryOutputPro
   return LUMINARY_SUCCESS;
 }
 
+LuminaryResult luminary_host_get_auxiliary_output_properties(
+  Host* host, LuminaryAuxiliaryOutputType auxiliary_type, LuminaryAuxiliaryOutputProperties* properties) {
+  LUMINARY_HOST_API_ENTRY
+
+  __CHECK_NULL_ARGUMENT(host);
+  __CHECK_NULL_ARGUMENT(properties);
+
+  __FAILURE_HANDLE(output_handler_get_auxiliary_properties(host->output_handler, (uint32_t) auxiliary_type, properties));
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult luminary_host_set_auxiliary_output_properties(
+  Host* host, LuminaryAuxiliaryOutputType auxiliary_type, LuminaryAuxiliaryOutputProperties properties) {
+  LUMINARY_HOST_API_ENTRY
+
+  __CHECK_NULL_ARGUMENT(host);
+
+  __FAILURE_HANDLE(output_handler_set_auxiliary_properties(host->output_handler, (uint32_t) auxiliary_type, properties));
+
+  return LUMINARY_SUCCESS;
+}
+
 LuminaryResult luminary_host_request_output(
   Host* host, LuminaryOutputRequestProperties properties, LuminaryPromise** promise, LuminaryOutputRequestHandle* request_handle) {
   LUMINARY_HOST_API_ENTRY
@@ -1232,6 +1255,18 @@ LuminaryResult luminary_host_acquire_output(Host* host, LuminaryOutputHandle* ou
   __CHECK_NULL_ARGUMENT(output_handle);
 
   __FAILURE_HANDLE(output_handler_acquire_recurring(host->output_handler, output_handle));
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult luminary_host_acquire_auxiliary_output(
+  Host* host, LuminaryAuxiliaryOutputType auxiliary_type, LuminaryOutputHandle* output_handle) {
+  LUMINARY_HOST_API_ENTRY
+
+  __CHECK_NULL_ARGUMENT(host);
+  __CHECK_NULL_ARGUMENT(output_handle);
+
+  __FAILURE_HANDLE(output_handler_acquire_auxiliary_recurring(host->output_handler, (uint32_t) auxiliary_type, output_handle));
 
   return LUMINARY_SUCCESS;
 }
@@ -1317,6 +1352,50 @@ LuminaryResult host_queue_output_copy_from_device(Host* host, OutputDescriptor d
   }
 
   return LUMINARY_SUCCESS;
+}
+
+LuminaryResult host_get_auxiliary_output_properties(
+  Host* host, LuminaryAuxiliaryOutputType auxiliary_type, LuminaryAuxiliaryOutputProperties* properties) {
+  __CHECK_NULL_ARGUMENT(host);
+  __CHECK_NULL_ARGUMENT(properties);
+
+  return output_handler_get_auxiliary_properties(host->output_handler, (uint32_t) auxiliary_type, properties);
+}
+
+LuminaryResult host_publish_auxiliary_output(
+  Host* host, LuminaryAuxiliaryOutputType auxiliary_type, const ARGB8* data, uint32_t width, uint32_t height, float progress, float time) {
+  __CHECK_NULL_ARGUMENT(host);
+  __CHECK_NULL_ARGUMENT(data);
+
+  OutputDescriptor descriptor;
+  memset(&descriptor, 0, sizeof(OutputDescriptor));
+  descriptor.is_recurring_output   = true;
+  descriptor.is_auxiliary_output   = true;
+  descriptor.auxiliary_output_type = (uint32_t) auxiliary_type;
+  descriptor.promise_handle        = LUMINARY_OUTPUT_HANDLE_INVALID;
+  descriptor.meta_data.width       = width;
+  descriptor.meta_data.height      = height;
+  descriptor.meta_data.progress    = progress;
+  descriptor.meta_data.time        = time;
+
+  uint32_t handle;
+  __FAILURE_HANDLE(output_handler_acquire_new(host->output_handler, descriptor, &handle));
+
+  Image dst;
+  __FAILURE_HANDLE(output_handler_get_image(host->output_handler, handle, &dst));
+
+  memcpy(dst.buffer, data, (size_t) width * height * sizeof(ARGB8));
+
+  __FAILURE_HANDLE(output_handler_release_new(host->output_handler, handle));
+  __FAILURE_HANDLE(output_handler_set_auxiliary_active(host->output_handler, (uint32_t) auxiliary_type, true));
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult host_set_auxiliary_output_active(Host* host, LuminaryAuxiliaryOutputType auxiliary_type, bool active) {
+  __CHECK_NULL_ARGUMENT(host);
+
+  return output_handler_set_auxiliary_active(host->output_handler, (uint32_t) auxiliary_type, active);
 }
 
 LuminaryResult luminary_host_get_texture(LuminaryHost* host, LuminaryPath* path, uint16_t* id) {

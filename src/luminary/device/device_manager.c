@@ -263,6 +263,15 @@ static void _device_manager_output_callback(DeviceOutputCallbackData* data) {
 // Queue work functions
 ////////////////////////////////////////////////////////////////////
 
+static LuminaryResult _device_manager_sky_hdri_progress_callback(
+  void* user_data, const ARGB8* image, uint32_t width, uint32_t height, float progress) {
+  DeviceManager* device_manager = (DeviceManager*) user_data;
+  __CHECK_NULL_ARGUMENT(device_manager);
+
+  return host_publish_auxiliary_output(
+    device_manager->host, LUMINARY_AUXILIARY_OUTPUT_SKY_HDRI, image, width, height, progress, 0.0f);
+}
+
 static LuminaryResult _device_manager_handle_scene_updates_deferred_work(DeviceManager* device_manager, void* args, bool* defer_execution) {
   __CHECK_NULL_ARGUMENT(device_manager);
 
@@ -373,8 +382,15 @@ static LuminaryResult _device_manager_handle_scene_updates_queue_work(DeviceMana
     Camera camera;
     __FAILURE_HANDLE_CRITICAL(scene_get(scene, &camera, SCENE_ENTITY_CAMERA));
 
+    LuminaryAuxiliaryOutputProperties preview_properties;
+    __FAILURE_HANDLE_CRITICAL(
+      host_get_auxiliary_output_properties(device_manager->host, LUMINARY_AUXILIARY_OUTPUT_SKY_HDRI, &preview_properties));
+
     __FAILURE_HANDLE_CRITICAL(sky_hdri_update(device_manager->sky_hdri, &sky, &camera));
-    __FAILURE_HANDLE_CRITICAL(device_build_sky_hdri(device_manager->devices[device_manager->main_device_index], device_manager->sky_hdri));
+    __FAILURE_HANDLE_CRITICAL(device_build_sky_hdri(
+      device_manager->devices[device_manager->main_device_index], device_manager->sky_hdri, preview_properties,
+      _device_manager_sky_hdri_progress_callback, device_manager));
+    __FAILURE_HANDLE_CRITICAL(host_set_auxiliary_output_active(device_manager->host, LUMINARY_AUXILIARY_OUTPUT_SKY_HDRI, false));
 
     for (uint32_t device_id = 0; device_id < device_count; device_id++) {
       Device* device = device_manager->devices[device_id];

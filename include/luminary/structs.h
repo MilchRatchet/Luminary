@@ -95,6 +95,17 @@ LUMINARY_API struct LuminaryOutputProperties {
   uint32_t height;
 } typedef LuminaryOutputProperties;
 
+LUMINARY_API enum LuminaryAuxiliaryOutputType {
+  LUMINARY_AUXILIARY_OUTPUT_SKY_HDRI,
+  LUMINARY_AUXILIARY_OUTPUT_COUNT
+} typedef LuminaryAuxiliaryOutputType;
+
+LUMINARY_API struct LuminaryAuxiliaryOutputProperties {
+  bool enabled;
+  uint32_t width;
+  uint32_t height;
+} typedef LuminaryAuxiliaryOutputProperties;
+
 #define LUMINARY_OUTPUT_HANDLE_INVALID 0xFFFFFFFF
 LUMINARY_API typedef uint32_t LuminaryOutputHandle;
 LUMINARY_API typedef uint32_t LuminaryOutputRequestHandle;
@@ -121,6 +132,7 @@ LUMINARY_API struct LuminaryImage {
   struct {
     float time;
     uint32_t sample_count;
+    float progress;
   } meta_data;
 } typedef LuminaryImage;
 

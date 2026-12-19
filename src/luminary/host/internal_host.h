@@ -41,6 +41,11 @@ struct LuminaryHost {
 } typedef LuminaryHost;
 
 LuminaryResult host_queue_output_copy_from_device(Host* host, OutputDescriptor descriptor);
+LuminaryResult host_get_auxiliary_output_properties(
+  Host* host, LuminaryAuxiliaryOutputType auxiliary_type, LuminaryAuxiliaryOutputProperties* properties);
+LuminaryResult host_publish_auxiliary_output(
+  Host* host, LuminaryAuxiliaryOutputType auxiliary_type, const ARGB8* data, uint32_t width, uint32_t height, float progress, float time);
+LuminaryResult host_set_auxiliary_output_active(Host* host, LuminaryAuxiliaryOutputType auxiliary_type, bool active);
 LuminaryResult host_load_obj_file(Host* host, Path* path, WavefrontArguments* wavefront_args);
 LuminaryResult host_update_scene(Host* host);
 LuminaryResult host_add_meshes(Host* host, ARRAY Mesh** meshes, Dictionary* mesh_name_dict);
