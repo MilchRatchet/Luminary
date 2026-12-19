@@ -399,11 +399,6 @@ struct DeviceTaskState {
 } typedef DeviceTaskState;
 LUM_STATIC_SIZE_ASSERT(DeviceTaskState, 0x50);
 
-struct DeviceSplitTask {
-  DeviceTaskState hit;
-  uint32_t split_progress;
-} typedef DeviceSplitTask;
-
 struct DeviceTaskResult {
   RGBF color;
   uint32_t index;
@@ -483,7 +478,8 @@ enum FrameChannel {
 struct DevicePointers {
   // DeviceWorkBuffers
   DeviceTaskState* LUM_RESTRICT task_states;
-  DeviceSplitTask* LUM_RESTRICT split_tasks;
+  DeviceTaskState* LUM_RESTRICT split_tasks;
+  uint32_t* LUM_RESTRICT split_progress;
   DeviceTaskDirectLight* LUM_RESTRICT task_direct_light;
   DeviceTaskResult* LUM_RESTRICT task_results;
   DeviceTaskQueue* LUM_RESTRICT task_queues;

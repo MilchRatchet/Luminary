@@ -284,10 +284,6 @@ static LuminaryResult _device_renderer_queue_main_pass(
     __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, CUDA_KERNEL_TYPE_SKY_PROCESS_INSCATTERING_EVENTS));
   }
 
-  if (device->work_buffers->split_tasks != 0) {
-    __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, CUDA_KERNEL_TYPE_TASKS_EXPAND_SPLITS));
-  }
-
   if (single_pass == false) {
     __FAILURE_HANDLE(device_memset(device->work_buffers->resident_task_count, 0, 0, sizeof(uint32_t), renderer->stream));
   }

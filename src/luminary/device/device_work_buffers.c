@@ -99,11 +99,13 @@ LuminaryResult device_work_buffers_update(DeviceWorkBuffers* buffers, const Devi
   }
 
   if (info->enable_splitting && (buffers->split_tasks == 0 || info->task_count != buffers->allocated_task_count)) {
-    __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->split_tasks, sizeof(DeviceSplitTask) * info->task_count));
+    __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->split_tasks, sizeof(DeviceTaskState) * info->task_count));
+    __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->split_progress, sizeof(uint32_t) * info->task_count));
     *buffers_have_changed = true;
   }
   else if (info->enable_splitting == false && buffers->split_tasks != 0) {
     __FAILURE_HANDLE(_BUFFER_FREE(buffers->split_tasks));
+    __FAILURE_HANDLE(_BUFFER_FREE(buffers->split_progress));
     *buffers_have_changed = true;
   }
 
@@ -134,6 +136,7 @@ LuminaryResult device_work_buffers_get_ptrs(DeviceWorkBuffers* buffers, DeviceWo
 
   __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, task_states));
   __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, split_tasks));
+  __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, split_progress));
   __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, task_direct_light));
   __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, task_results));
   __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, task_queues));
@@ -162,6 +165,7 @@ LuminaryResult device_work_buffers_destroy(DeviceWorkBuffers** buffers) {
 
   __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->task_states));
   __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->split_tasks));
+  __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->split_progress));
   __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->task_direct_light));
   __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->task_results));
   __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->task_queues));

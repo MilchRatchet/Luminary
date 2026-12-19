@@ -377,6 +377,7 @@ static LuminaryResult _device_allocate_work_buffers(Device* device) {
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.task_results, ptrs.task_results);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.task_queues, ptrs.task_queues);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.split_tasks, ptrs.split_tasks);
+    DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.split_progress, ptrs.split_progress);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.task_result_live, ptrs.task_result_live);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.task_work_pending, ptrs.task_work_pending);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.resident_task_count, ptrs.resident_task_count);

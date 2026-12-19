@@ -14,11 +14,10 @@ static const CUDAKernelConfig cuda_kernel_configs[CUDA_KERNEL_TYPE_COUNT] = {
   [CUDA_KERNEL_TYPE_TASKS_CREATE_ADAPTIVE_SAMPLING] = {.name = "tasks_create_adaptive_sampling", .param_size = 0},
   [CUDA_KERNEL_TYPE_TASKS_CREATE_ERROR_THRESHOLD] =
     {.name = "tasks_create_error_threshold", .param_size = sizeof(KernelArgsTasksCreateErrorThreshold)},
-  [CUDA_KERNEL_TYPE_TASKS_EXPAND_SPLITS]            = {.name = "tasks_expand_splits", .param_size = 0},
-  [CUDA_KERNEL_TYPE_TASKS_SORT]                     = {.name = "tasks_sort", .param_size = 0},
-  [CUDA_KERNEL_TYPE_GEOMETRY_PROCESS_TASKS]         = {.name = "geometry_process_tasks", .param_size = 0},
-  [CUDA_KERNEL_TYPE_GEOMETRY_PROCESS_TASKS_DEBUG]   = {.name = "geometry_process_tasks_debug", .param_size = 0},
-  [CUDA_KERNEL_TYPE_BSDF_GENERATE_SS_LUT]           = {.name = "bsdf_generate_ss_lut", .param_size = sizeof(KernelArgsBSDFGenerateSSLUT)},
+  [CUDA_KERNEL_TYPE_TASKS_SORT]                   = {.name = "tasks_sort", .param_size = 0},
+  [CUDA_KERNEL_TYPE_GEOMETRY_PROCESS_TASKS]       = {.name = "geometry_process_tasks", .param_size = 0},
+  [CUDA_KERNEL_TYPE_GEOMETRY_PROCESS_TASKS_DEBUG] = {.name = "geometry_process_tasks_debug", .param_size = 0},
+  [CUDA_KERNEL_TYPE_BSDF_GENERATE_SS_LUT]         = {.name = "bsdf_generate_ss_lut", .param_size = sizeof(KernelArgsBSDFGenerateSSLUT)},
   [CUDA_KERNEL_TYPE_BSDF_GENERATE_GLOSSY_LUT] = {.name = "bsdf_generate_glossy_lut", .param_size = sizeof(KernelArgsBSDFGenerateGlossyLUT)},
   [CUDA_KERNEL_TYPE_BSDF_GENERATE_DIELECTRIC_LUT] =
     {.name = "bsdf_generate_dielectric_lut", .param_size = sizeof(KernelArgsBSDFGenerateDielectricLUT)},
@@ -96,8 +95,7 @@ static const CUDAKernelConfig cuda_kernel_configs[CUDA_KERNEL_TYPE_COUNT] = {
   [CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_TILE_BLOCK_RANGES] =
     {.name = "adaptive_sampling_compute_tile_block_ranges", .param_size = sizeof(KernelArgsAdaptiveSamplingComputeTileBlockRanges)},
   [CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_ERROR_THRESHOLD_CHUNK] =
-    {.name       = "adaptive_sampling_compute_error_threshold_chunk",
-     .param_size = sizeof(KernelArgsAdaptiveSamplingComputeErrorThresholdChunk)},
+    {.name = "adaptive_sampling_compute_error_threshold_chunk", .param_size = sizeof(KernelArgsAdaptiveSamplingComputeErrorThresholdChunk)},
 };
 LUM_STATIC_SIZE_ASSERT(cuda_kernel_configs, sizeof(CUDAKernelConfig) * CUDA_KERNEL_TYPE_COUNT);
 

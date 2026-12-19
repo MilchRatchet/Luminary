@@ -18,6 +18,7 @@ struct DeviceWorkBuffersAllocInfo {
 struct DeviceWorkBuffersPtrs {
   CUdeviceptr task_states;
   CUdeviceptr split_tasks;
+  CUdeviceptr split_progress;
   CUdeviceptr task_direct_light;
   CUdeviceptr task_results;
   CUdeviceptr task_queues;
@@ -37,7 +38,8 @@ struct DeviceWorkBuffersPtrs {
 
 struct DeviceWorkBuffers {
   DEVICE DeviceTaskState* task_states;
-  DEVICE DeviceSplitTask* split_tasks;
+  DEVICE DeviceTaskState* split_tasks;
+  DEVICE uint32_t* split_progress;
   DEVICE DeviceTaskDirectLight* task_direct_light;
   DEVICE DeviceTaskResult* task_results;
   DEVICE DeviceTaskQueue* task_queues;

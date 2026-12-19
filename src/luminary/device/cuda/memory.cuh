@@ -284,14 +284,36 @@ LUMINARY_FUNCTION void task_result_store(const uint32_t base_address, const Devi
   store_task_state<DeviceTaskResult, float4>(device.ptrs.task_results, base_address, 0, data);
 }
 
+LUMINARY_FUNCTION uint32_t task_split_state_base_address(const uint32_t owner_thread, const uint32_t result_slot) {
+  const uint32_t owner_lane = owner_thread & WARP_SIZE_MASK;
+  const uint32_t owner_warp = owner_thread >> WARP_SIZE_LOG;
+
+  return task_address_impl<DeviceTaskState>(owner_lane, owner_warp, result_slot, TASK_STATE_BUFFER_INDEX_PRESORT);
+}
+
+LUMINARY_FUNCTION DeviceTaskState task_split_state_load(const uint32_t base_address) {
+  return load_task_state<DeviceTaskState, float4>(device.ptrs.split_tasks, base_address, 0);
+}
+
+LUMINARY_FUNCTION uint32_t task_split_instance_id_load(const uint32_t base_address) {
+  return load_task_state<uint32_t, uint32_t>(
+    device.ptrs.split_tasks, base_address, offsetof(DeviceTaskState, trace_result.handle.instance_id));
+}
+
+LUMINARY_FUNCTION void task_split_state_store(const uint32_t base_address, const DeviceTaskState data) {
+  store_task_state<DeviceTaskState, float4>(device.ptrs.split_tasks, base_address, 0, data);
+}
+
 LUMINARY_FUNCTION void task_split_enqueue(
   const DeviceTask& task, const DeviceTaskTrace& trace, const DeviceTaskThroughput& throughput, const DeviceTaskMediumStack& medium,
   const uint32_t split_count) {
   const uint32_t result_index = throughput.results_index;
   const uint32_t result_slot  = result_index / NUM_THREADS;
   const uint32_t owner_thread = result_index - result_slot * NUM_THREADS;
+  const uint32_t split_base   = task_split_state_base_address(owner_thread, result_slot);
 
-  device.ptrs.split_tasks[result_index] = {{task, trace, throughput, medium}, (split_count << PATH_ID_SPLIT_BITS) | 1u};
+  task_split_state_store(split_base, {task, trace, throughput, medium});
+  device.ptrs.split_progress[result_index] = (split_count << PATH_ID_SPLIT_BITS) | 1u;
   atomicOr(&device.ptrs.task_queues[owner_thread].pending_splits, 1u << result_slot);
 }
 

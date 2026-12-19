@@ -546,46 +546,37 @@ LUMINARY_KERNEL void sky_process_inscattering_events() {
   }
 }
 
-LUMINARY_KERNEL void tasks_expand_splits() {
-  HANDLE_DEVICE_ABORT();
-
-  const uint32_t capacity = device.config.num_tasks_per_thread;
-  uint32_t task_count     = device.ptrs.trace_counts[THREAD_ID];
-  uint32_t pending_splits = device.ptrs.task_queues[THREAD_ID].pending_splits;
-
-  for (uint32_t remaining = pending_splits; remaining != 0 && task_count < capacity; remaining &= remaining - 1) {
-    const uint32_t result_slot  = __ffs(remaining) - 1;
-    const uint32_t result_index = task_get_base_address<DeviceTaskResult>(result_slot, TASK_STATE_BUFFER_INDEX_RESULT);
-    DeviceSplitTask split       = device.ptrs.split_tasks[result_index];
-    const ShadingTaskIndex type = shading_task_index_from_instance_id(split.hit.trace_result.handle.instance_id);
-    const uint32_t split_count  = split.split_progress >> PATH_ID_SPLIT_BITS;
-    uint32_t next_split_id      = split.split_progress & PATH_ID_SPLIT_MASK;
-    const uint32_t branch_count = min(capacity - task_count, split_count - next_split_id);
-    const uint32_t branch_end   = next_split_id + branch_count;
-
-    for (; next_split_id < branch_end; next_split_id++) {
-      path_id_set_split_id(split.hit.task.path_id, next_split_id);
-      task_state_store(task_get_base_address(task_count++, TASK_STATE_BUFFER_INDEX_PRESORT), split.hit);
-    }
-
-    device.ptrs.task_counts[TASK_ADDRESS_OFFSET_IMPL(type)] += branch_count;
-    if (branch_end == split_count)
-      pending_splits &= ~(1u << result_slot);
-    else
-      device.ptrs.split_tasks[result_index].split_progress = (split_count << PATH_ID_SPLIT_BITS) | branch_end;
-  }
-
-  device.ptrs.task_queues[THREAD_ID].pending_splits = pending_splits;
-  device.ptrs.trace_counts[THREAD_ID]               = task_count;
-}
-
 LUMINARY_KERNEL void tasks_sort() {
   HANDLE_DEVICE_ABORT();
+
+  const uint32_t capacity      = device.config.num_tasks_per_thread;
+  const uint32_t presort_count = __ldcs(device.ptrs.trace_counts + THREAD_ID);
+  const bool has_split_tasks   = (device.ptrs.split_tasks != 0);
+  uint32_t pending_splits      = has_split_tasks ? device.ptrs.task_queues[THREAD_ID].pending_splits : 0u;
 
   uint32_t original_thread_task_counts[SHADING_TASK_INDEX_TOTAL];
 
   for (uint32_t task_index = 0; task_index < SHADING_TASK_INDEX_TOTAL; task_index++) {
     original_thread_task_counts[task_index] = __ldcs(device.ptrs.task_counts + TASK_ADDRESS_OFFSET_IMPL(task_index));
+  }
+
+  // Count split branches that will be expanded directly into POSTSORT (skipping PRESORT completely).
+  if (has_split_tasks && pending_splits != 0u && presort_count < capacity) {
+    uint32_t count_budget = capacity - presort_count;
+    for (uint32_t remaining = pending_splits; remaining != 0u && count_budget > 0u; remaining &= remaining - 1u) {
+      const uint32_t result_slot    = __ffs(remaining) - 1u;
+      const uint32_t result_index   = task_get_base_address<DeviceTaskResult>(result_slot, TASK_STATE_BUFFER_INDEX_RESULT);
+      const uint32_t split_progress = device.ptrs.split_progress[result_index];
+      const uint32_t split_base     = task_get_base_address<DeviceTaskState>(result_slot, TASK_STATE_BUFFER_INDEX_PRESORT);
+      const uint32_t instance_id    = task_split_instance_id_load(split_base);
+      const ShadingTaskIndex type   = shading_task_index_from_instance_id(instance_id);
+      const uint32_t split_count    = split_progress >> PATH_ID_SPLIT_BITS;
+      const uint32_t next_split_id  = split_progress & PATH_ID_SPLIT_MASK;
+      const uint32_t branch_count   = min(count_budget, split_count - next_split_id);
+
+      original_thread_task_counts[type] += branch_count;
+      count_budget -= branch_count;
+    }
   }
 
   uint32_t warp_counts[SHADING_TASK_INDEX_TOTAL];
@@ -624,8 +615,7 @@ LUMINARY_KERNEL void tasks_sort() {
     device.ptrs.task_offsets[TASK_ADDRESS_OFFSET_IMPL(task_index)] = read_thread_offsets[task_index];
   }
 
-  const uint32_t task_count          = __ldcs(device.ptrs.trace_counts + THREAD_ID);
-  const uint32_t max_warp_task_count = warp_reduce_max(task_count);
+  const uint32_t max_warp_task_count = warp_reduce_max(presort_count);
 
   LUMINARY_ASSUME(max_warp_task_count <= MAXIMUM_TASKS_PER_THREAD);
 
@@ -633,7 +623,7 @@ LUMINARY_KERNEL void tasks_sort() {
     HANDLE_DEVICE_ABORT();
 
     // Due to __ballot_sync, all threads must always keep participating; actual load/stores are predicated off.
-    const bool thread_predicate = task_id < task_count;
+    const bool thread_predicate = task_id < presort_count;
 
     DeviceTaskState state;
     ShadingTaskIndex index = SHADING_TASK_INDEX_INVALID;
@@ -665,6 +655,77 @@ LUMINARY_KERNEL void tasks_sort() {
 
     if (index != SHADING_TASK_INDEX_INVALID)
       task_state_store(dst_task_base_address, state);
+  }
+
+  // Directly expand pending splits from warp-striped split_tasks into POSTSORT.
+  const bool thread_has_expandable_splits = has_split_tasks && pending_splits != 0u && presort_count < capacity;
+  if (__any_sync(0xFFFFFFFF, thread_has_expandable_splits)) {
+    uint32_t pending_remaining    = pending_splits;
+    uint32_t emit_budget          = capacity - presort_count;
+    uint32_t current_branch_left  = 0u;
+    uint32_t current_next_split   = 0u;
+    ShadingTaskIndex current_type = SHADING_TASK_INDEX_INVALID;
+    DeviceTaskState current_state;
+
+    while (true) {
+      HANDLE_DEVICE_ABORT();
+
+      if (current_branch_left == 0u && pending_remaining != 0u && emit_budget > 0u) {
+        const uint32_t result_slot = __ffs(pending_remaining) - 1u;
+        pending_remaining &= pending_remaining - 1u;
+
+        const uint32_t result_index   = task_get_base_address<DeviceTaskResult>(result_slot, TASK_STATE_BUFFER_INDEX_RESULT);
+        const uint32_t split_base     = task_get_base_address<DeviceTaskState>(result_slot, TASK_STATE_BUFFER_INDEX_PRESORT);
+        const uint32_t split_progress = device.ptrs.split_progress[result_index];
+
+        current_state               = task_split_state_load(split_base);
+        current_type                = shading_task_index_from_instance_id(current_state.trace_result.handle.instance_id);
+        const uint32_t split_count  = split_progress >> PATH_ID_SPLIT_BITS;
+        current_next_split          = split_progress & PATH_ID_SPLIT_MASK;
+        const uint32_t branch_count = min(emit_budget, split_count - current_next_split);
+        const uint32_t branch_end   = current_next_split + branch_count;
+
+        emit_budget -= branch_count;
+        current_branch_left = branch_count;
+
+        if (branch_end == split_count)
+          pending_splits &= ~(1u << result_slot);
+        else
+          device.ptrs.split_progress[result_index] = (split_count << PATH_ID_SPLIT_BITS) | branch_end;
+      }
+
+      const bool active = current_branch_left > 0u;
+      if (__any_sync(0xFFFFFFFF, active) == false)
+        break;
+
+      const ShadingTaskIndex index = active ? current_type : SHADING_TASK_INDEX_INVALID;
+      uint32_t dst_task_base_address;
+
+#pragma unroll
+      for (uint32_t task_index = 0; task_index < SHADING_TASK_INDEX_TOTAL; task_index++) {
+        const uint32_t ballot     = __ballot_sync(0xFFFFFFFF, (index == (ShadingTaskIndex) task_index));
+        const uint32_t type_count = __popc(ballot);
+
+        if (index == (ShadingTaskIndex) task_index) {
+          const uint32_t rank       = __popc(ballot & ((1u << thread_id_in_warp) - 1));
+          const uint32_t dst_offset = warp_offsets[task_index] + rank;
+
+          dst_task_base_address = task_arbitrary_warp_address(dst_offset, TASK_STATE_BUFFER_INDEX_POSTSORT);
+        }
+
+        warp_offsets[task_index] += type_count;
+      }
+
+      if (active) {
+        path_id_set_split_id(current_state.task.path_id, current_next_split);
+        task_state_store(dst_task_base_address, current_state);
+        current_next_split++;
+        current_branch_left--;
+      }
+    }
+
+    if (thread_has_expandable_splits)
+      device.ptrs.task_queues[THREAD_ID].pending_splits = pending_splits;
   }
 
   device.ptrs.trace_counts[THREAD_ID] = 0;
