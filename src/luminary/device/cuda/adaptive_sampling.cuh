@@ -360,4 +360,129 @@ LUMINARY_KERNEL void adaptive_sampling_compute_tile_block_ranges(const KernelArg
   args.dst[THREAD_ID] = tile_end_block;
 }
 
+LUMINARY_FUNCTION void adaptive_sampling_hilbert_d2xy(const uint32_t dim, uint32_t d, uint32_t& x, uint32_t& y) {
+  x = 0;
+  y = 0;
+  for (uint32_t s = 1; s < dim; s <<= 1) {
+    const uint32_t rx = 1u & (d >> 1);
+    const uint32_t ry = 1u & (d ^ rx);
+
+    if (ry == 0) {
+      if (rx == 1) {
+        x = s - 1 - x;
+        y = s - 1 - y;
+      }
+      const uint32_t t = x;
+      x                = y;
+      y                = t;
+    }
+
+    x += s * rx;
+    y += s * ry;
+    d >>= 2;
+  }
+}
+
+LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const KernelArgsAdaptiveSamplingComputeErrorThresholdChunk args) {
+  // Two active slots (4x4 blocks) per warp
+  const uint32_t slot = THREAD_ID >> (WARP_SIZE_LOG - 1);
+
+  uint32_t global_block = UINT32_MAX;
+  uint32_t n            = 0;
+  float coeff_variation = 0.0f;
+
+  if (slot < args.slot_count) {
+    global_block = __ldg(device.ptrs.adaptive_sampling_slot_block_ids + slot);
+
+    if (global_block != UINT32_MAX) {
+      n = __ldg(device.ptrs.adaptive_sampling_block_sample_counts + global_block);
+
+      if (n >= args.initial_samples && n < MAX_NUM_GLOBAL_SAMPLES) {
+        const float inv_n = 1.0f / (float) n;
+
+        const uint32_t block_y = global_block / args.block_grid_width;
+        const uint32_t block_x = global_block - block_y * args.block_grid_width;
+
+        const uint32_t local_x = THREAD_ID & ADAPTIVE_SAMPLING_BLOCK_SIZE_MASK;
+        const uint32_t local_y = (THREAD_ID >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) & ADAPTIVE_SAMPLING_BLOCK_SIZE_MASK;
+
+        const uint32_t x = (block_x << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + local_x + device.settings.window_x;
+        const uint32_t y = (block_y << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + local_y + device.settings.window_y;
+
+        float luminance;
+        const float variance = adaptive_sampling_get_pixel_variance(x, y, inv_n, luminance);
+        coeff_variation      = adaptive_sampling_compute_coefficient_of_variation(variance, luminance);
+      }
+    }
+  }
+
+  const float block_cv = fabsf(warp_reduce_max<16>(coeff_variation));
+
+  if (slot < args.slot_count && (THREAD_ID & (WARP_SIZE_MASK >> 1)) == 0) {
+    uint32_t q = 0;
+
+    // Evaluate currently occupying block, if any.
+    if (global_block != UINT32_MAX) {
+      if (n < MAX_NUM_GLOBAL_SAMPLES) {
+        if (n < args.initial_samples) {
+          q = args.initial_samples - n;
+        }
+        else {
+          const float rse = sqrtf(1.0f / (float) n) * block_cv;
+          if (rse > args.error_threshold) {
+            const float threshold         = fmaxf(args.error_threshold, 1e-6f);
+            const float ratio             = rse / threshold;
+            const float estimated_total_f = ceilf((float) n * ratio * ratio);
+            const uint32_t estimated_total =
+              (estimated_total_f > (float) MAX_NUM_GLOBAL_SAMPLES) ? MAX_NUM_GLOBAL_SAMPLES : (uint32_t) estimated_total_f;
+            const uint32_t additional = (estimated_total > n) ? (estimated_total - n) : 1u;
+            const uint32_t cap        = min(ADAPTIVE_SAMPLING_ERROR_THRESHOLD_MAX_PASS_SAMPLES, MAX_NUM_GLOBAL_SAMPLES - n);
+            q                         = min(additional, cap);
+          }
+        }
+      }
+
+      // Block converged (or hit max samples) -> vacate slot so we can pull the next block immediately.
+      if (q == 0) {
+        global_block = UINT32_MAX;
+      }
+    }
+
+    // Slot is empty -> grab the next unstarted block in Hilbert order and queue k initial samples.
+    if (global_block == UINT32_MAX) {
+      const uint32_t hilbert_total = args.hilbert_dim * args.hilbert_dim;
+      while (true) {
+        const uint32_t d = atomicAdd(args.next_block_id, 1u);
+        if (d >= hilbert_total) {
+          break;
+        }
+
+        uint32_t bx;
+        uint32_t by;
+        adaptive_sampling_hilbert_d2xy(args.hilbert_dim, d, bx, by);
+
+        if (bx < args.block_grid_width && by < args.block_grid_height) {
+          global_block = bx + by * args.block_grid_width;
+          n            = 0;
+          q            = min(args.initial_samples, MAX_NUM_GLOBAL_SAMPLES);
+          break;
+        }
+      }
+    }
+
+    device.ptrs.adaptive_sampling_slot_block_ids[slot]            = global_block;
+    device.ptrs.adaptive_sampling_chunk_block_sample_offsets[slot] = n;
+    device.ptrs.adaptive_sampling_chunk_block_sample_counts[slot]  = q;
+    if (q > 0) {
+      device.ptrs.adaptive_sampling_block_sample_counts[global_block] = n + q;
+    }
+
+    const uint32_t block_tasks       = q << (2 * ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG);
+    args.dst_block_task_counts[slot] = block_tasks;
+    if (block_tasks > 0) {
+      atomicAdd(args.dst_total_tasks, block_tasks);
+    }
+  }
+}
+
 #endif /* CU_LUMINARY_ADAPTIVE_SAMPLING_H */

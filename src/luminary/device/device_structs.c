@@ -19,6 +19,8 @@ LuminaryResult device_struct_settings_convert(const RendererSettings* settings, 
   device_settings->bridge_max_num_vertices       = settings->bridge_max_num_vertices;
   device_settings->supersampling                 = settings->supersampling;
   device_settings->adaptive_sampling_output_mode = settings->adaptive_sampling_settings.output_mode;
+  device_settings->use_error_threshold =
+    settings->adaptive_sampling_settings.enable && settings->adaptive_sampling_settings.use_error_threshold;
   device_settings->first_hit_split_count_minus_one =
     (settings->shading_mode == LUMINARY_SHADING_MODE_DEFAULT && device_settings->max_ray_depth > 0 && settings->first_hit_split_count > 1)
       ? min(settings->first_hit_split_count - 1, PATH_ID_SPLIT_MASK)
@@ -42,6 +44,7 @@ LuminaryResult device_struct_settings_convert(const RendererSettings* settings, 
 
   device_settings->russian_roulette_threshold = settings->russian_roulette_threshold;
   device_settings->geometry_emission_scale    = settings->geometry_emission_scale;
+  device_settings->error_threshold            = settings->adaptive_sampling_settings.error_threshold;
 
   return LUMINARY_SUCCESS;
 }

@@ -284,4 +284,22 @@ struct KernelArgsAdaptiveSamplingComputeTileBlockRanges {
   uint32_t tile_count;
 } typedef KernelArgsAdaptiveSamplingComputeTileBlockRanges;
 
+struct KernelArgsAdaptiveSamplingComputeErrorThresholdChunk {
+  uint32_t slot_count;
+  uint32_t block_grid_width;
+  uint32_t block_grid_height;
+  uint32_t hilbert_dim;
+  uint32_t initial_samples;
+  float error_threshold;
+  uint32_t* next_block_id;
+  uint32_t* dst_block_task_counts;
+  uint32_t* dst_total_tasks;
+} typedef KernelArgsAdaptiveSamplingComputeErrorThresholdChunk;
+
+struct KernelArgsTasksCreateErrorThreshold {
+  uint32_t slot_count;
+  uint32_t block_grid_width;
+  uint32_t total_tasks;
+} typedef KernelArgsTasksCreateErrorThreshold;
+
 #endif /* LUMINARY_KERNEL_ARGS_H */

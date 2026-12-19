@@ -12,6 +12,7 @@ struct DeviceRendererSettings {
   uint32_t supersampling : 2;
   uint32_t adaptive_sampling_output_mode : 2;
   uint32_t first_hit_split_count_minus_one : 6;
+  uint32_t use_error_threshold : 1;
 
   uint16_t width;
   uint16_t height;
@@ -21,8 +22,9 @@ struct DeviceRendererSettings {
   uint16_t window_height;
   float russian_roulette_threshold;
   float geometry_emission_scale;
+  float error_threshold;
 } typedef DeviceRendererSettings;
-LUM_STATIC_SIZE_ASSERT(DeviceRendererSettings, 0x18u);
+LUM_STATIC_SIZE_ASSERT(DeviceRendererSettings, 0x1Cu);
 
 struct DeviceCameraMedium {
   float design_ior;

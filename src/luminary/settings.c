@@ -22,11 +22,13 @@ LuminaryResult settings_get_default(RendererSettings* settings) {
   settings->first_hit_split_count      = 1;
 
   settings->adaptive_sampling_settings = (LuminaryAdaptiveSamplingSettings) {
-    .enable            = true,
-    .max_sampling_rate = 256,
-    .avg_sampling_rate = 2,
-    .update_interval   = 128,
-    .output_mode       = LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY,
+    .enable              = true,
+    .max_sampling_rate   = 256,
+    .avg_sampling_rate   = 2,
+    .update_interval     = 128,
+    .output_mode         = LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY,
+    .use_error_threshold = false,
+    .error_threshold     = 0.5f,
   };
 
   return LUMINARY_SUCCESS;
@@ -70,6 +72,11 @@ LuminaryResult settings_check_for_dirty(const RendererSettings* input, const Ren
     __SETTINGS_CHECK_DIRTY(adaptive_sampling_settings.avg_sampling_rate, SCENE_DIRTY_FLAG_INTEGRATION | SCENE_DIRTY_FLAG_OUTPUT);
     __SETTINGS_CHECK_DIRTY(adaptive_sampling_settings.update_interval, SCENE_DIRTY_FLAG_INTEGRATION | SCENE_DIRTY_FLAG_OUTPUT);
     __SETTINGS_CHECK_DIRTY(adaptive_sampling_settings.output_mode, SCENE_DIRTY_FLAG_OUTPUT);
+    __SETTINGS_CHECK_DIRTY(
+      adaptive_sampling_settings.use_error_threshold, SCENE_DIRTY_FLAG_INTEGRATION | SCENE_DIRTY_FLAG_BUFFERS | SCENE_DIRTY_FLAG_OUTPUT);
+    if (input->adaptive_sampling_settings.use_error_threshold) {
+      __SETTINGS_CHECK_DIRTY(adaptive_sampling_settings.error_threshold, SCENE_DIRTY_FLAG_INTEGRATION | SCENE_DIRTY_FLAG_OUTPUT);
+    }
   }
 
   if (input->shading_mode == LUMINARY_SHADING_MODE_DEFAULT) {

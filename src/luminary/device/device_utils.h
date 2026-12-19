@@ -33,6 +33,7 @@
 #define ADAPTIVE_SAMPLING_BLOCK_SIZE_MASK ((1u << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) - 1)
 #define ADAPTIVE_SAMPLING_STAGE_INVALID 0xFF
 #define ADAPTIVE_SAMPLING_MAX_SAMPLING_RATE 256
+#define ADAPTIVE_SAMPLING_ERROR_THRESHOLD_MAX_PASS_SAMPLES 65536u
 
 #define PATH_ID_SENSOR_BITS 16
 #define PATH_ID_SAMPLE_BITS 20
@@ -501,6 +502,10 @@ struct DevicePointers {
   uint32_t* LUM_RESTRICT stage_sample_counts;
   uint32_t* LUM_RESTRICT adaptive_sampling_block_task_offsets;
   uint32_t* LUM_RESTRICT adaptive_sampling_subtile_block_index;
+  uint32_t* LUM_RESTRICT adaptive_sampling_block_sample_counts;
+  uint32_t* LUM_RESTRICT adaptive_sampling_slot_block_ids;
+  uint32_t* LUM_RESTRICT adaptive_sampling_chunk_block_sample_counts;
+  uint32_t* LUM_RESTRICT adaptive_sampling_chunk_block_sample_offsets;
   // DeviceTextureManager
   const DeviceTextureObject* LUM_RESTRICT textures;
   // DeviceMaterialManager

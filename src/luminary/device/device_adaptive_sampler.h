@@ -15,12 +15,15 @@ struct DeviceAdaptiveSamplerBufferSizes {
 
 struct AdaptiveSamplerSetupInfo {
   bool enabled;
+  bool use_error_threshold;
+  float error_threshold;
   uint32_t width;
   uint32_t height;
   uint32_t render_width;
   uint32_t render_height;
   uint32_t max_sampling_rate;
   uint32_t avg_sampling_rate;
+  uint32_t update_interval;
 } typedef AdaptiveSamplerSetupInfo;
 
 struct AdaptiveSampler {
@@ -51,6 +54,9 @@ struct AdaptiveSampler {
 
   uint32_t max_sampling_rate;
   uint32_t avg_sampling_rate;
+  uint32_t update_interval;
+  bool use_error_threshold;
+  float error_threshold;
   CUevent stage_build_event;
 } typedef AdaptiveSampler;
 
@@ -66,6 +72,10 @@ struct DeviceAdaptiveSamplerDeviceBufferPtrs {
   CUdeviceptr stage_sample_counts;
   CUdeviceptr adaptive_sampling_block_task_offsets;
   CUdeviceptr adaptive_sampling_subtile_block_index;
+  CUdeviceptr adaptive_sampling_block_sample_counts;
+  CUdeviceptr adaptive_sampling_slot_block_ids;
+  CUdeviceptr adaptive_sampling_chunk_block_sample_counts;
+  CUdeviceptr adaptive_sampling_chunk_block_sample_offsets;
 } typedef DeviceAdaptiveSamplerDeviceBufferPtrs;
 
 struct DeviceAdaptiveSampler {
@@ -79,6 +89,15 @@ struct DeviceAdaptiveSampler {
   DEVICE uint32_t** stage_prefix_mips;
   uint32_t num_allocated_subtiles;
   DEVICE uint32_t* subtile_last_blocks;
+  uint32_t allocated_block_sample_counts_count;
+  DEVICE uint32_t* block_sample_counts;
+  uint32_t allocated_chunk_blocks_count;
+  DEVICE uint32_t* slot_block_ids;
+  DEVICE uint32_t* chunk_block_sample_counts;
+  DEVICE uint32_t* chunk_block_sample_offsets;
+  DEVICE uint32_t* next_block_id;
+  DEVICE uint32_t* chunk_total_tasks;
+  STAGING uint32_t* chunk_total_tasks_staging;
 } typedef DeviceAdaptiveSampler;
 
 LuminaryResult device_adaptive_sampler_create(DeviceAdaptiveSampler** sampler);
@@ -89,6 +108,10 @@ DEVICE_CTX_FUNC LuminaryResult
   device_adaptive_sampler_get_device_buffer_ptrs(DeviceAdaptiveSampler* sampler, DeviceAdaptiveSamplerDeviceBufferPtrs* ptrs);
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_ensure_stage(
   DeviceAdaptiveSampler* sampler, Device* device, DeviceRenderer* renderer, AdaptiveSampler* shared_sampler, bool* buffers_have_changed);
+DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_reset_error_threshold(DeviceAdaptiveSampler* sampler, CUstream stream);
+DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_prepare_error_threshold_chunk(
+  DeviceAdaptiveSampler* sampler, Device* device, uint32_t initial_samples, float error_threshold, CUstream stream, uint32_t* total_tasks,
+  bool* buffers_have_changed);
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_destroy(DeviceAdaptiveSampler** sampler);
 
 LuminaryResult device_sample_allocation_step_next(DeviceSampleAllocation* allocation);

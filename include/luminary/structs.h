@@ -60,6 +60,8 @@ struct LuminaryAdaptiveSamplingSettings {
   uint32_t avg_sampling_rate;
   uint32_t update_interval;
   LuminaryAdaptiveSamplingOutputMode output_mode;
+  bool use_error_threshold;
+  float error_threshold;
 } typedef LuminaryAdaptiveSamplingSettings;
 
 LUMINARY_API struct LuminaryRendererSettings {

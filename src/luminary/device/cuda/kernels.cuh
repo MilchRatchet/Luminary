@@ -378,6 +378,140 @@ LUMINARY_KERNEL void tasks_create_adaptive_sampling() {
   device.ptrs.task_queues[THREAD_ID]  = queue;
 }
 
+LUMINARY_KERNEL void tasks_create_error_threshold(const KernelArgsTasksCreateErrorThreshold args) {
+  HANDLE_DEVICE_ABORT();
+
+  DeviceTaskQueue queue = device.ptrs.task_queues[THREAD_ID];
+  if (queue.next_task == UINT32_MAX || queue.pending_splits != 0)
+    return;
+
+  uint32_t task_count = device.ptrs.trace_counts[THREAD_ID];
+
+  const uint32_t num_threads       = NUM_THREADS;
+  const uint32_t capacity          = device.config.num_tasks_per_thread;
+  const uint32_t tasks_per_tile    = capacity * num_threads;
+  const uint32_t tasks_per_subtile = (tasks_per_tile + WARP_SIZE - 1) >> WARP_SIZE_LOG;
+  const uint32_t amount            = args.total_tasks;
+  const uint32_t task_end          = amount > THREAD_ID ? amount - THREAD_ID : 0;
+  uint32_t free_results            = (UINT32_MAX >> (32 - capacity)) & ~queue.occupied_results;
+
+  for (; queue.next_task < task_end && task_count < capacity && free_results != 0;
+       queue.next_task += min(num_threads, task_end - queue.next_task)) {
+    HANDLE_DEVICE_ABORT();
+
+    const uint32_t task_id    = queue.next_task + THREAD_ID;
+    const uint32_t subtile_id = task_id / tasks_per_subtile;
+
+    const uint32_t block_search_start = (subtile_id > 0) ? device.ptrs.adaptive_sampling_subtile_block_index[subtile_id - 1] : 0;
+    const uint32_t block_search_end   = min(device.ptrs.adaptive_sampling_subtile_block_index[subtile_id], args.slot_count - 1);
+
+    uint32_t task_base_id;
+    const uint32_t slot = adaptive_sampling_find_block(task_id, block_search_start, block_search_end, task_base_id);
+
+    const uint32_t local_task_id   = task_id - task_base_id;
+    const uint32_t global_block    = __ldg(device.ptrs.adaptive_sampling_slot_block_ids + slot);
+    const uint32_t tasks_per_pixel = __ldg(device.ptrs.adaptive_sampling_chunk_block_sample_counts + slot);
+    const uint32_t sample_offset   = __ldg(device.ptrs.adaptive_sampling_chunk_block_sample_offsets + slot);
+
+    if (global_block == UINT32_MAX || tasks_per_pixel == 0)
+      continue;
+
+    const uint32_t local_pixel_id  = local_task_id / tasks_per_pixel;
+    const uint32_t local_sample_id = local_task_id - local_pixel_id * tasks_per_pixel;
+
+    const uint32_t local_x = local_pixel_id & ADAPTIVE_SAMPLING_BLOCK_SIZE_MASK;
+    const uint32_t local_y = local_pixel_id >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG;
+
+    const uint32_t block_y = global_block / args.block_grid_width;
+    const uint32_t block_x = global_block - block_y * args.block_grid_width;
+
+    const uint16_t x = (uint16_t) ((block_x << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + local_x + device.settings.window_x);
+    const uint16_t y = (uint16_t) ((block_y << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + local_y + device.settings.window_y);
+
+    if (x >= device.settings.width || y >= device.settings.height)
+      continue;
+
+    if (x < device.settings.window_x || x >= device.settings.window_x + device.settings.window_width)
+      continue;
+
+    if (y < device.settings.window_y || y >= device.settings.window_y + device.settings.window_height)
+      continue;
+
+    const uint32_t pixel_index = x + y * device.settings.width;
+    const uint32_t sample_id   = sample_offset + local_sample_id;
+
+    if (sample_id >= MAX_NUM_GLOBAL_SAMPLES)
+      continue;
+
+    DeviceTask task;
+    task.path_id = path_id_get(x, y, sample_id);
+
+    CameraSampleResult camera_result = camera_sample(task.path_id);
+
+    const bool ray_is_valid = color_any(camera_result.weight);
+
+    // Skip rays that haven't managed to leave the camera. During the first sample we need to write out a 0 result though.
+    if (sample_id != 0 && ray_is_valid == false)
+      continue;
+
+    const uint32_t thread_result_id         = __ffs(free_results) - 1;
+    const uint32_t task_result_base_address = task_get_base_address<DeviceTaskResult>(thread_result_id, TASK_STATE_BUFFER_INDEX_RESULT);
+    free_results &= free_results - 1;
+    queue.occupied_results |= 1u << thread_result_id;
+    device.ptrs.task_result_live[task_result_base_address] = 0;
+
+    DeviceTaskResult result;
+    result.color = splat_color(0.0f);
+    result.index = pixel_index;
+
+    task_result_store(task_result_base_address, result);
+
+    if (ray_is_valid == false)
+      continue;
+
+    const uint32_t thread_task_id = task_count++;
+
+    task.origin = camera_result.origin;
+    task.ray    = camera_result.ray;
+
+    const float ambient_ior = bsdf_refraction_index_ambient(task.origin, task.ray);
+
+    const uint32_t task_base_address = task_get_base_address(thread_task_id, TASK_STATE_BUFFER_INDEX_PRESORT);
+
+    task_store(task_base_address, task);
+
+    DeviceTaskThroughput throughput;
+    throughput.record        = record_pack(camera_result.weight);
+    throughput.results_index = task_result_base_address;
+    throughput.flags         = STATE_FLAG_DELTA_PATH | STATE_FLAG_CAMERA_DIRECTION
+                               | ((device.settings.first_hit_split_count_minus_one != 0) ? STATE_FLAG_SPLIT_ALLOWED : 0u);
+
+    task_throughput_store(task_base_address, throughput);
+
+    DeviceTaskMediumStack medium = {};
+    medium_stack_ior_modify(medium, ambient_ior, true);
+
+    if (device.fog.active) {
+      medium_stack_volume_modify(medium, VOLUME_TYPE_FOG, true);
+    }
+
+    if (device.ocean.active) {
+      const bool camera_is_underwater = ocean_is_underwater(task.origin);
+
+      if (camera_is_underwater)
+        medium_stack_volume_modify(medium, VOLUME_TYPE_OCEAN, true);
+    }
+
+    task_medium_store(task_base_address, medium);
+  }
+
+  if (queue.next_task == task_end)
+    queue.next_task = UINT32_MAX;
+
+  device.ptrs.trace_counts[THREAD_ID] = task_count;
+  device.ptrs.task_queues[THREAD_ID]  = queue;
+}
+
 LUMINARY_KERNEL void sky_process_inscattering_events() {
   HANDLE_DEVICE_ABORT();
 

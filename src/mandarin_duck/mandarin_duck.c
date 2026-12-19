@@ -122,15 +122,15 @@ void mandarin_duck_create(MandarinDuck** _duck, MandarinDuckCreateInfo info) {
       duck->cli_samples = info.cli_samples;
       duck->cli_format  = info.cli_format;
 
-      if (info.initial_window_width > 0 || info.initial_window_height > 0) {
-        LuminaryRendererSettings settings;
-        LUM_FAILURE_HANDLE(luminary_host_get_settings(duck->host, &settings));
-        if (info.initial_window_width > 0)
-          settings.width = info.initial_window_width;
-        if (info.initial_window_height > 0)
-          settings.height = info.initial_window_height;
-        LUM_FAILURE_HANDLE(luminary_host_set_settings(duck->host, &settings));
-      }
+      LuminaryRendererSettings settings;
+      LUM_FAILURE_HANDLE(luminary_host_get_settings(duck->host, &settings));
+      settings.adaptive_sampling_settings.enable              = true;
+      settings.adaptive_sampling_settings.use_error_threshold = true;
+      if (info.initial_window_width > 0)
+        settings.width = info.initial_window_width;
+      if (info.initial_window_height > 0)
+        settings.height = info.initial_window_height;
+      LUM_FAILURE_HANDLE(luminary_host_set_settings(duck->host, &settings));
 
       const LuminaryOutputProperties properties = {0};
       LUM_FAILURE_HANDLE(luminary_host_set_output_properties(duck->host, properties));

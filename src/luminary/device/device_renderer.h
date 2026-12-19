@@ -22,6 +22,9 @@ struct DeviceRendererQueueArgs {
   bool render_lights;
   bool render_procedural_sky;
   uint32_t adaptive_sampling_update_interval;
+  bool enable_error_threshold;
+  float error_threshold;
+  uint32_t max_sampling_rate;
   ShadingMode shading_mode;
 } typedef DeviceRendererQueueArgs;
 
@@ -61,6 +64,11 @@ enum DeviceRendererStatusFlag {
   DEVICE_RENDERER_STATUS_FLAG_FIRST_SAMPLE = (1 << 3)
 } typedef DeviceRendererStatusFlag;
 
+struct DeviceRendererErrorThresholdState {
+  uint32_t total_tasks;
+  bool finished;
+} typedef DeviceRendererErrorThresholdState;
+
 struct DeviceRenderer {
   Device* device;
   CUstream stream;
@@ -76,6 +84,7 @@ struct DeviceRenderer {
   uint32_t* work_pending;
   uint32_t* resident_task_count;
   bool work_pending_valid;
+  DeviceRendererErrorThresholdState error_threshold;
   CUhostFn registered_callback_continue_func;
   CUhostFn registered_callback_finished_func;
   DeviceCommonCallbackData common_callback_data;

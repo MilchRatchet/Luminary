@@ -42,8 +42,11 @@ LuminaryResult adaptive_sampler_setup(AdaptiveSampler* sampler, const AdaptiveSa
     sampler->render_height = 0;
   }
 
-  sampler->max_sampling_rate = min(max(info->max_sampling_rate, 1), ADAPTIVE_SAMPLING_MAX_SAMPLING_RATE);
-  sampler->avg_sampling_rate = min(max(info->avg_sampling_rate, 1), sampler->max_sampling_rate);
+  sampler->max_sampling_rate   = min(max(info->max_sampling_rate, 1), ADAPTIVE_SAMPLING_MAX_SAMPLING_RATE);
+  sampler->avg_sampling_rate   = min(max(info->avg_sampling_rate, 1), sampler->max_sampling_rate);
+  sampler->update_interval     = max(info->update_interval, 4u);
+  sampler->use_error_threshold = info->enabled && info->use_error_threshold;
+  sampler->error_threshold     = info->error_threshold;
 
   memset(&sampler->allocator, 0, sizeof(DeviceSampleAllocation));
 
@@ -433,10 +436,40 @@ static LuminaryResult _device_adaptive_sampler_free(DeviceAdaptiveSampler* sampl
     __FAILURE_HANDLE(device_free(&sampler->subtile_last_blocks));
   }
 
-  sampler->width                  = 0;
-  sampler->height                 = 0;
-  sampler->num_prefix_mips        = 0;
-  sampler->num_allocated_subtiles = 0;
+  if (sampler->block_sample_counts) {
+    __FAILURE_HANDLE(device_free(&sampler->block_sample_counts));
+  }
+
+  if (sampler->slot_block_ids) {
+    __FAILURE_HANDLE(device_free(&sampler->slot_block_ids));
+  }
+
+  if (sampler->chunk_block_sample_counts) {
+    __FAILURE_HANDLE(device_free(&sampler->chunk_block_sample_counts));
+  }
+
+  if (sampler->chunk_block_sample_offsets) {
+    __FAILURE_HANDLE(device_free(&sampler->chunk_block_sample_offsets));
+  }
+
+  if (sampler->next_block_id) {
+    __FAILURE_HANDLE(device_free(&sampler->next_block_id));
+  }
+
+  if (sampler->chunk_total_tasks) {
+    __FAILURE_HANDLE(device_free(&sampler->chunk_total_tasks));
+  }
+
+  if (sampler->chunk_total_tasks_staging) {
+    __FAILURE_HANDLE(device_free_staging(&sampler->chunk_total_tasks_staging));
+  }
+
+  sampler->width                               = 0;
+  sampler->height                              = 0;
+  sampler->num_prefix_mips                     = 0;
+  sampler->num_allocated_subtiles              = 0;
+  sampler->allocated_block_sample_counts_count = 0;
+  sampler->allocated_chunk_blocks_count        = 0;
 
   return LUMINARY_SUCCESS;
 }
@@ -508,6 +541,61 @@ LuminaryResult device_adaptive_sampler_update(
     __FAILURE_HANDLE(device_memset(sampler->stage_sample_counts, 0, 0, buffer_sizes.stage_sample_counts_size, device->stream_main));
   }
 
+  if (shared_sampler->use_error_threshold) {
+    const uint32_t total_blocks = sampler->render_width * sampler->render_height;
+    if (total_blocks != sampler->allocated_block_sample_counts_count) {
+      if (sampler->block_sample_counts) {
+        __FAILURE_HANDLE(device_free(&sampler->block_sample_counts));
+      }
+      if (total_blocks > 0) {
+        __FAILURE_HANDLE(device_malloc(&sampler->block_sample_counts, sizeof(uint32_t) * total_blocks));
+      }
+      sampler->allocated_block_sample_counts_count = total_blocks;
+      *buffers_have_changed                        = true;
+    }
+
+    uint32_t allocated_tasks;
+    __FAILURE_HANDLE(device_get_allocated_task_count(device, &allocated_tasks));
+    const uint32_t block_pixels      = 1u << (2 * ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG);
+    const uint32_t initial_samples   = max(shared_sampler->update_interval, 4u);
+    const uint32_t tasks_per_block   = block_pixels * initial_samples;
+    const uint32_t target_blocks     = max(1u, allocated_tasks / tasks_per_block);
+    const uint32_t needed_chunk_blks = min(total_blocks, target_blocks);
+
+    if (needed_chunk_blks != sampler->allocated_chunk_blocks_count) {
+      if (sampler->slot_block_ids) {
+        __FAILURE_HANDLE(device_free(&sampler->slot_block_ids));
+      }
+      if (sampler->chunk_block_sample_counts) {
+        __FAILURE_HANDLE(device_free(&sampler->chunk_block_sample_counts));
+      }
+      if (sampler->chunk_block_sample_offsets) {
+        __FAILURE_HANDLE(device_free(&sampler->chunk_block_sample_offsets));
+      }
+      if (needed_chunk_blks > 0) {
+        __FAILURE_HANDLE(device_malloc(&sampler->slot_block_ids, sizeof(uint32_t) * needed_chunk_blks));
+        __FAILURE_HANDLE(device_malloc(&sampler->chunk_block_sample_counts, sizeof(uint32_t) * needed_chunk_blks));
+        __FAILURE_HANDLE(device_malloc(&sampler->chunk_block_sample_offsets, sizeof(uint32_t) * needed_chunk_blks));
+      }
+      sampler->allocated_chunk_blocks_count = needed_chunk_blks;
+      *buffers_have_changed                 = true;
+    }
+
+    if (sampler->next_block_id == (uint32_t*) 0) {
+      __FAILURE_HANDLE(device_malloc(&sampler->next_block_id, sizeof(uint32_t)));
+    }
+
+    if (sampler->chunk_total_tasks == (uint32_t*) 0) {
+      __FAILURE_HANDLE(device_malloc(&sampler->chunk_total_tasks, sizeof(uint32_t)));
+    }
+
+    if (sampler->chunk_total_tasks_staging == (uint32_t*) 0) {
+      __FAILURE_HANDLE(device_malloc_staging(&sampler->chunk_total_tasks_staging, sizeof(uint32_t), DEVICE_MEMORY_STAGING_FLAG_NONE));
+    }
+
+    __FAILURE_HANDLE(device_adaptive_sampler_reset_error_threshold(sampler, device->stream_main));
+  }
+
   return LUMINARY_SUCCESS;
 }
 
@@ -515,9 +603,13 @@ LuminaryResult device_adaptive_sampler_get_device_buffer_ptrs(DeviceAdaptiveSamp
   __CHECK_NULL_ARGUMENT(sampler);
   __CHECK_NULL_ARGUMENT(ptrs);
 
-  ptrs->stage_sample_counts                   = DEVICE_CUPTR(sampler->stage_sample_counts);
-  ptrs->adaptive_sampling_block_task_offsets  = DEVICE_CUPTR(sampler->stage_prefix_mips[0]);
-  ptrs->adaptive_sampling_subtile_block_index = DEVICE_CUPTR(sampler->subtile_last_blocks);
+  ptrs->stage_sample_counts                          = DEVICE_CUPTR(sampler->stage_sample_counts);
+  ptrs->adaptive_sampling_block_task_offsets         = DEVICE_CUPTR(sampler->stage_prefix_mips[0]);
+  ptrs->adaptive_sampling_subtile_block_index        = DEVICE_CUPTR(sampler->subtile_last_blocks);
+  ptrs->adaptive_sampling_block_sample_counts        = DEVICE_CUPTR(sampler->block_sample_counts);
+  ptrs->adaptive_sampling_slot_block_ids             = DEVICE_CUPTR(sampler->slot_block_ids);
+  ptrs->adaptive_sampling_chunk_block_sample_counts  = DEVICE_CUPTR(sampler->chunk_block_sample_counts);
+  ptrs->adaptive_sampling_chunk_block_sample_offsets = DEVICE_CUPTR(sampler->chunk_block_sample_offsets);
 
   return LUMINARY_SUCCESS;
 }
@@ -625,6 +717,147 @@ LuminaryResult device_adaptive_sampler_ensure_stage(
   }
 
   sampler->allocated_stage_id = stage_id;
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult device_adaptive_sampler_reset_error_threshold(DeviceAdaptiveSampler* sampler, CUstream stream) {
+  __CHECK_NULL_ARGUMENT(sampler);
+
+  if (sampler->block_sample_counts && sampler->allocated_block_sample_counts_count > 0) {
+    CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR(sampler->block_sample_counts), 0, sampler->allocated_block_sample_counts_count, stream));
+  }
+
+  if (sampler->slot_block_ids && sampler->allocated_chunk_blocks_count > 0) {
+    CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR(sampler->slot_block_ids), 0xFFFFFFFFu, sampler->allocated_chunk_blocks_count, stream));
+  }
+
+  if (sampler->next_block_id) {
+    CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR(sampler->next_block_id), 0, 1, stream));
+  }
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult device_adaptive_sampler_prepare_error_threshold_chunk(
+  DeviceAdaptiveSampler* sampler, Device* device, uint32_t initial_samples, float error_threshold, CUstream stream, uint32_t* total_tasks,
+  bool* buffers_have_changed) {
+  __CHECK_NULL_ARGUMENT(sampler);
+  __CHECK_NULL_ARGUMENT(device);
+  __CHECK_NULL_ARGUMENT(total_tasks);
+  __CHECK_NULL_ARGUMENT(buffers_have_changed);
+
+  *buffers_have_changed = false;
+  *total_tasks          = 0;
+
+  const uint32_t total_blocks = sampler->render_width * sampler->render_height;
+  const uint32_t slot_count   = sampler->allocated_chunk_blocks_count;
+
+  if (total_blocks == 0 || slot_count == 0)
+    return LUMINARY_SUCCESS;
+
+  uint32_t tasks_per_tile;
+  __FAILURE_HANDLE(device_get_allocated_task_count(device, &tasks_per_tile));
+
+  CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR(sampler->chunk_total_tasks), 0, 1, stream));
+
+  {
+    const uint32_t max_dim = max(sampler->render_width, sampler->render_height);
+    uint32_t hilbert_dim   = 1u;
+    while (hilbert_dim < max_dim) {
+      hilbert_dim <<= 1;
+    }
+
+    KernelArgsAdaptiveSamplingComputeErrorThresholdChunk args;
+    args.slot_count            = slot_count;
+    args.block_grid_width      = sampler->render_width;
+    args.block_grid_height     = sampler->render_height;
+    args.hilbert_dim           = hilbert_dim;
+    args.initial_samples       = max(initial_samples, 4u);
+    args.error_threshold       = error_threshold;
+    args.next_block_id         = DEVICE_PTR(sampler->next_block_id);
+    args.dst_block_task_counts = DEVICE_PTR(sampler->stage_prefix_mips[0]);
+    args.dst_total_tasks       = DEVICE_PTR(sampler->chunk_total_tasks);
+
+    // Half a warp per active slot
+    const uint32_t grid_dim = ((slot_count << (WARP_SIZE_LOG - 1)) + MAX_THREADS_PER_BLOCK - 1) / MAX_THREADS_PER_BLOCK;
+
+    __FAILURE_HANDLE(kernel_execute_custom(
+      device->cuda_kernels[CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_ERROR_THRESHOLD_CHUNK], MAX_THREADS_PER_BLOCK, 1, 1, grid_dim, 1, 1,
+      &args, stream));
+  }
+
+  __FAILURE_HANDLE(device_download(sampler->chunk_total_tasks_staging, sampler->chunk_total_tasks, 0, sizeof(uint32_t), stream));
+  CUDA_FAILURE_HANDLE(cuStreamSynchronize(stream));
+
+  const uint32_t chunk_tasks = *sampler->chunk_total_tasks_staging;
+  if (chunk_tasks == 0)
+    return LUMINARY_SUCCESS;
+
+  const uint32_t tile_count    = (chunk_tasks + tasks_per_tile - 1) / tasks_per_tile;
+  const uint32_t subtile_count = tile_count * WARP_SIZE;
+
+  if (subtile_count > sampler->num_allocated_subtiles) {
+    if (sampler->subtile_last_blocks != (uint32_t*) 0) {
+      __FAILURE_HANDLE(device_free(&sampler->subtile_last_blocks));
+    }
+
+    __FAILURE_HANDLE(device_malloc(&sampler->subtile_last_blocks, sizeof(uint32_t) * subtile_count));
+
+    sampler->num_allocated_subtiles = subtile_count;
+    *buffers_have_changed           = true;
+  }
+
+  for (uint32_t mip_id = 0; mip_id < sampler->num_prefix_mips - 1; mip_id++) {
+    KernelArgsAdaptiveSamplingComputeBlockSum args;
+    args.thread_prefix_sum = DEVICE_PTR(sampler->stage_prefix_mips[mip_id]);
+    args.warp_prefix_sum   = DEVICE_PTR(sampler->stage_prefix_mips[mip_id + 1]);
+    args.thread_count      = (slot_count + (1u << WARP_SIZE_LOG * mip_id) - 1) >> (WARP_SIZE_LOG * mip_id);
+    args.warp_count        = (slot_count + (1u << WARP_SIZE_LOG * (mip_id + 1)) - 1) >> (WARP_SIZE_LOG * (mip_id + 1));
+
+    if (args.thread_count == 0)
+      break;
+
+    const uint32_t grid_dim = (args.thread_count + MAX_THREADS_PER_BLOCK - 1) / MAX_THREADS_PER_BLOCK;
+
+    __FAILURE_HANDLE(kernel_execute_custom(
+      device->cuda_kernels[CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_BLOCK_SUM], MAX_THREADS_PER_BLOCK, 1, 1, grid_dim, 1, 1, &args,
+      stream));
+  }
+
+  for (uint32_t mip_id = sampler->num_prefix_mips - 1; mip_id > 0; mip_id--) {
+    KernelArgsAdaptiveSamplingComputePrefixSum args;
+    args.thread_prefix_sum = DEVICE_PTR(sampler->stage_prefix_mips[mip_id - 1]);
+    args.warp_prefix_sum   = DEVICE_PTR(sampler->stage_prefix_mips[mip_id]);
+    args.thread_count      = (slot_count + (1u << WARP_SIZE_LOG * (mip_id - 1)) - 1) >> (WARP_SIZE_LOG * (mip_id - 1));
+    args.warp_count        = (slot_count + (1u << WARP_SIZE_LOG * mip_id) - 1) >> (WARP_SIZE_LOG * mip_id);
+
+    if (args.thread_count == 0)
+      continue;
+
+    const uint32_t grid_dim = (args.thread_count + MAX_THREADS_PER_BLOCK - 1) / MAX_THREADS_PER_BLOCK;
+
+    __FAILURE_HANDLE(kernel_execute_custom(
+      device->cuda_kernels[CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_PREFIX_SUM], MAX_THREADS_PER_BLOCK, 1, 1, grid_dim, 1, 1, &args,
+      stream));
+  }
+
+  {
+    KernelArgsAdaptiveSamplingComputeTileBlockRanges args;
+    args.block_count      = slot_count;
+    args.block_prefix_sum = DEVICE_PTR(sampler->stage_prefix_mips[0]);
+    args.dst              = DEVICE_PTR(sampler->subtile_last_blocks);
+    args.tasks_per_tile   = tasks_per_tile;
+    args.tile_count       = tile_count;
+
+    const uint32_t grid_dim = (subtile_count + MAX_THREADS_PER_BLOCK - 1) / MAX_THREADS_PER_BLOCK;
+
+    __FAILURE_HANDLE(kernel_execute_custom(
+      device->cuda_kernels[CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_TILE_BLOCK_RANGES], MAX_THREADS_PER_BLOCK, 1, 1, grid_dim, 1, 1,
+      &args, stream));
+  }
+
+  *total_tasks = chunk_tasks;
 
   return LUMINARY_SUCCESS;
 }

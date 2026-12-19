@@ -453,6 +453,8 @@ static const LumBuiltinTypeMember _lum_builtin_member_adaptive_sampling[] = {
   _LUM_BUILTIN_MEMBER(LumBuiltinAdaptiveSampling, avg_sampling_rate, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinAdaptiveSampling, update_interval, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinAdaptiveSampling, output_mode, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinAdaptiveSampling, use_error_threshold, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinAdaptiveSampling, error_threshold, 1, LUM_VERSION_CURRENT),
 };
 
 static const LumBuiltinTypeMember _lum_builtin_member_cloud_layer[] = {
@@ -602,11 +604,13 @@ LuminaryResult lum_builtin_settings_init(LumBuiltinSettings* settings, uint32_t 
   settings->first_hit_split_count      = 1;
 
   settings->adaptive_sampling_settings = (LumBuiltinAdaptiveSampling) {
-    .enable            = true,
-    .max_sampling_rate = 256,
-    .avg_sampling_rate = 2,
-    .update_interval   = 128,
-    .output_mode       = LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY,
+    .enable              = true,
+    .max_sampling_rate   = 256,
+    .avg_sampling_rate   = 2,
+    .update_interval     = 128,
+    .output_mode         = LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY,
+    .use_error_threshold = false,
+    .error_threshold     = 0.5f,
   };
 
   return LUMINARY_SUCCESS;
@@ -965,11 +969,13 @@ LuminaryResult lum_builtin_settings_convert(const LumBuiltinSettings* settings, 
   dst_settings->geometry_emission_scale    = settings->geometry_emission_scale;
   dst_settings->first_hit_split_count      = settings->first_hit_split_count;
 
-  dst_settings->adaptive_sampling_settings.enable            = settings->adaptive_sampling_settings.enable;
-  dst_settings->adaptive_sampling_settings.max_sampling_rate = settings->adaptive_sampling_settings.max_sampling_rate;
-  dst_settings->adaptive_sampling_settings.avg_sampling_rate = settings->adaptive_sampling_settings.avg_sampling_rate;
-  dst_settings->adaptive_sampling_settings.update_interval   = settings->adaptive_sampling_settings.update_interval;
-  dst_settings->adaptive_sampling_settings.output_mode       = settings->adaptive_sampling_settings.output_mode;
+  dst_settings->adaptive_sampling_settings.enable              = settings->adaptive_sampling_settings.enable;
+  dst_settings->adaptive_sampling_settings.max_sampling_rate   = settings->adaptive_sampling_settings.max_sampling_rate;
+  dst_settings->adaptive_sampling_settings.avg_sampling_rate   = settings->adaptive_sampling_settings.avg_sampling_rate;
+  dst_settings->adaptive_sampling_settings.update_interval     = settings->adaptive_sampling_settings.update_interval;
+  dst_settings->adaptive_sampling_settings.output_mode         = settings->adaptive_sampling_settings.output_mode;
+  dst_settings->adaptive_sampling_settings.use_error_threshold = settings->adaptive_sampling_settings.use_error_threshold;
+  dst_settings->adaptive_sampling_settings.error_threshold     = settings->adaptive_sampling_settings.error_threshold;
 
   return LUMINARY_SUCCESS;
 }
@@ -1291,11 +1297,13 @@ LuminaryResult lum_builtin_settings_serialize(const LuminaryRendererSettings* se
   dst_settings->geometry_emission_scale    = settings->geometry_emission_scale;
   dst_settings->first_hit_split_count      = settings->first_hit_split_count;
 
-  dst_settings->adaptive_sampling_settings.enable            = settings->adaptive_sampling_settings.enable;
-  dst_settings->adaptive_sampling_settings.max_sampling_rate = settings->adaptive_sampling_settings.max_sampling_rate;
-  dst_settings->adaptive_sampling_settings.avg_sampling_rate = settings->adaptive_sampling_settings.avg_sampling_rate;
-  dst_settings->adaptive_sampling_settings.update_interval   = settings->adaptive_sampling_settings.update_interval;
-  dst_settings->adaptive_sampling_settings.output_mode       = settings->adaptive_sampling_settings.output_mode;
+  dst_settings->adaptive_sampling_settings.enable              = settings->adaptive_sampling_settings.enable;
+  dst_settings->adaptive_sampling_settings.max_sampling_rate   = settings->adaptive_sampling_settings.max_sampling_rate;
+  dst_settings->adaptive_sampling_settings.avg_sampling_rate   = settings->adaptive_sampling_settings.avg_sampling_rate;
+  dst_settings->adaptive_sampling_settings.update_interval     = settings->adaptive_sampling_settings.update_interval;
+  dst_settings->adaptive_sampling_settings.output_mode         = settings->adaptive_sampling_settings.output_mode;
+  dst_settings->adaptive_sampling_settings.use_error_threshold = settings->adaptive_sampling_settings.use_error_threshold;
+  dst_settings->adaptive_sampling_settings.error_threshold     = settings->adaptive_sampling_settings.error_threshold;
 
   return LUMINARY_SUCCESS;
 }

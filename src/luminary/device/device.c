@@ -1216,11 +1216,13 @@ LuminaryResult device_setup_undersampling(Device* device, const RendererSettings
   __FAILURE_HANDLE(device_output_get_recurring_enabled(device->context->output, &recurring_enabled));
 
   uint32_t undersampling;
-  if (settings->region_width >= 1.0f && settings->region_height >= 1.0f) {
+  if (
+    settings->region_width >= 1.0f && settings->region_height >= 1.0f
+    && (settings->adaptive_sampling_settings.enable && settings->adaptive_sampling_settings.use_error_threshold) == false) {
     undersampling = settings->undersampling;
   }
   else {
-    // No undersampling when using render regions.
+    // No undersampling when using render regions or error-threshold convergence mode.
     undersampling = 0;
   }
 
@@ -1286,6 +1288,10 @@ LuminaryResult device_update_adaptive_sampling(Device* device, AdaptiveSampler* 
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.stage_sample_counts, ptrs.stage_sample_counts);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_block_task_offsets, ptrs.adaptive_sampling_block_task_offsets);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_subtile_block_index, ptrs.adaptive_sampling_subtile_block_index);
+    DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_block_sample_counts, ptrs.adaptive_sampling_block_sample_counts);
+    DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_slot_block_ids, ptrs.adaptive_sampling_slot_block_ids);
+    DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_chunk_block_sample_counts, ptrs.adaptive_sampling_chunk_block_sample_counts);
+    DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_chunk_block_sample_offsets, ptrs.adaptive_sampling_chunk_block_sample_offsets);
   }
 
   CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
