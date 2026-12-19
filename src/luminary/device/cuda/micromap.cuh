@@ -143,17 +143,21 @@ LUMINARY_FUNCTION uint8_t micromap_get_opacity(const OMMTextureTriangle tri, con
     const float mip_level = clampf(fmaxf(mip_level_u, mip_level_v) - 1.0f, 0.0f, max_mip_level);
 
     TextureLoadArgs tex_load_args = texture_get_default_args();
+    tex_load_args.apply_gamma     = false;
     tex_load_args.mip_level       = mip_level;
 
     const float step_u = fmaxf(0.5f * exp2f(mip_level) * inv_width, 2.0f * eps);
 
+    // Small tolerance avoids floating-point rounding or minimal bilinear bleed keeping regions unresolved.
+    const float alpha_eps = 0.5f / 255.0f;
+
     for (float u = min_u; u <= max_u; u += step_u) {
       const float alpha = texture_load(tri.tex, get_uv(u, v), tex_load_args).w;
 
-      if (alpha > 0.0f)
+      if (alpha > alpha_eps)
         found_opaque = true;
 
-      if (alpha < 1.0f)
+      if (alpha < (1.0f - alpha_eps))
         found_transparent = true;
     }
 
@@ -164,14 +168,14 @@ LUMINARY_FUNCTION uint8_t micromap_get_opacity(const OMMTextureTriangle tri, con
     v += step_v;
   }
 
-  if (found_transparent && !found_opaque)
+  if (found_transparent && (found_opaque == false))
     return OPTIX_OPACITY_MICROMAP_STATE_TRANSPARENT;
 
-  if (found_opaque && !found_transparent)
+  if (found_opaque && (found_transparent == false))
     return OPTIX_OPACITY_MICROMAP_STATE_OPAQUE;
 
   // This is a case that should never happen
-  if (!found_opaque && !found_transparent)
+  if ((found_opaque == false) && (found_transparent == false))
     return OPTIX_OPACITY_MICROMAP_STATE_UNKNOWN_TRANSPARENT;
 
   return OPTIX_OPACITY_MICROMAP_STATE_UNKNOWN_OPAQUE;
@@ -209,9 +213,11 @@ LUMINARY_KERNEL void omm_level_0_format_4(const KernelArgsOMMLevel0Format4 args)
   }
 }
 
-// TODO: Refinement should probably operate such that each warp handles one triangle
+// Each warp collaboratively refines one triangle per iteration.
 LUMINARY_KERNEL void omm_refine_format_4(const KernelArgsOMMRefineFormat4 args) {
-  uint32_t work_id = THREAD_ID;
+  const uint32_t lane_id     = THREAD_ID & WARP_SIZE_MASK;
+  uint32_t work_id           = THREAD_ID >> WARP_SIZE_LOG;
+  const uint32_t total_warps = (blockDim.x * gridDim.x) >> WARP_SIZE_LOG;
 
   const uint32_t state_size    = OMM_STATE_SIZE(args.dst_level, OPTIX_OPACITY_MICROMAP_FORMAT_4_STATE);
   const uint32_t src_tri_count = 1u << (2u * (args.dst_level - 1));
@@ -227,11 +233,9 @@ LUMINARY_KERNEL void omm_refine_format_4(const KernelArgsOMMRefineFormat4 args) 
     const uint8_t* src_tri_ptr = args.src + src_offset;
     uint8_t* dst_tri_ptr       = args.dst + dst_offset;
 
-    args.offset_record[tri_id] = dst_offset;
+    uint32_t lane_unknown_count = 0;
 
-    bool tri_requires_refinement = false;
-
-    for (uint32_t i = 0; i < src_tri_count; i++) {
+    for (uint32_t i = lane_id; i < src_tri_count; i += WARP_SIZE) {
       uint8_t src_v = src_tri_ptr[i / 4];
       src_v         = (src_v >> (2 * (i & 0b11))) & 0b11;
 
@@ -240,7 +244,7 @@ LUMINARY_KERNEL void omm_refine_format_4(const KernelArgsOMMRefineFormat4 args) 
         for (uint32_t j = 0; j < 4; j++) {
           const uint8_t opacity = micromap_get_opacity(tri, args.dst_level, 4 * i + j);
 
-          tri_requires_refinement |= (opacity == OPTIX_OPACITY_MICROMAP_STATE_UNKNOWN_OPAQUE);
+          lane_unknown_count += (opacity == OPTIX_OPACITY_MICROMAP_STATE_UNKNOWN_OPAQUE) ? 1u : 0u;
 
           dst_v = dst_v | (opacity << (2 * j));
         }
@@ -252,20 +256,28 @@ LUMINARY_KERNEL void omm_refine_format_4(const KernelArgsOMMRefineFormat4 args) 
       dst_tri_ptr[i] = dst_v;
     }
 
-    tri_requires_refinement &= (args.max_num_levels > (args.dst_level + 1));
+    const uint32_t total_unknown = warp_reduce_sum(lane_unknown_count);
 
-    uint8_t level = args.dst_level;
-    if (tri_requires_refinement) {
-      const uint32_t work_offset = atomicAdd((uint32_t*) args.work_counter, 1u);
+    if (lane_id == 0) {
+      args.offset_record[tri_id] = dst_offset;
 
-      level |= OMM_REFINEMENT_NEEDED_FLAG;
+      const uint32_t total_microtris     = src_tri_count * 4u;
+      const bool all_unknown             = (args.dst_level >= 2u) && (total_unknown == total_microtris);
+      const bool tri_requires_refinement = (total_unknown > 0u) && (all_unknown == false) && (args.max_num_levels > (args.dst_level + 1u));
 
-      args.dst_tri_work[work_offset] = tri_id;
+      uint8_t level = args.dst_level;
+      if (tri_requires_refinement) {
+        const uint32_t work_offset = atomicAdd((uint32_t*) args.work_counter, 1u);
+
+        level |= OMM_REFINEMENT_NEEDED_FLAG;
+
+        args.dst_tri_work[work_offset] = tri_id;
+      }
+
+      args.level_record[tri_id] = level;
     }
 
-    args.level_record[tri_id] = level;
-
-    work_id += blockDim.x * gridDim.x;
+    work_id += total_warps;
   }
 }
 
