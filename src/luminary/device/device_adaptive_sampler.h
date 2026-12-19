@@ -58,12 +58,31 @@ struct AdaptiveSampler {
   bool use_error_threshold;
   float error_threshold;
   CUevent stage_build_event;
+
+  Mutex* error_threshold_mutex;
+  uint32_t error_threshold_hilbert_dim;
+  uint32_t error_threshold_next_hilbert_id;
+  uint32_t error_threshold_converged_pixels[LUMINARY_MAX_NUM_DEVICES];
+  bool error_threshold_device_active[LUMINARY_MAX_NUM_DEVICES];
+  bool error_threshold_device_finished[LUMINARY_MAX_NUM_DEVICES];
+  bool error_threshold_device_flushed[LUMINARY_MAX_NUM_DEVICES];
 } typedef AdaptiveSampler;
 
 LuminaryResult adaptive_sampler_create(AdaptiveSampler** sampler);
 LuminaryResult adaptive_sampler_get_buffer_sizes(AdaptiveSampler* sampler, DeviceAdaptiveSamplerBufferSizes* sizes);
 LuminaryResult adaptive_sampler_setup(AdaptiveSampler* sampler, const AdaptiveSamplerSetupInfo* info);
 LuminaryResult adaptive_sampler_allocate_sample(AdaptiveSampler* sampler, DeviceSampleAllocation* allocation, uint32_t num_samples);
+LuminaryResult adaptive_sampler_reset_error_threshold(AdaptiveSampler* sampler);
+LuminaryResult adaptive_sampler_set_error_threshold_device_active(AdaptiveSampler* sampler, uint32_t device_index, bool active);
+LuminaryResult adaptive_sampler_claim_error_threshold_blocks(
+  AdaptiveSampler* sampler, uint32_t* slot_block_ids, uint32_t slot_count, uint32_t* claimed_count);
+LuminaryResult adaptive_sampler_update_error_threshold_device_progress(
+  AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t* total_converged_pixels);
+LuminaryResult adaptive_sampler_mark_error_threshold_device_finished(
+  AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t* total_converged_pixels, bool* all_finished);
+LuminaryResult adaptive_sampler_mark_error_threshold_device_flushed(
+  AdaptiveSampler* sampler, uint32_t device_index, bool* main_finished_and_all_flushed);
+LuminaryResult adaptive_sampler_error_threshold_all_flushed(AdaptiveSampler* sampler, bool* all_flushed);
 DEVICE_CTX_FUNC LuminaryResult adaptive_sampler_compute_next_stage(AdaptiveSampler* sampler, Device* device, uint8_t stage_id);
 DEVICE_CTX_FUNC LuminaryResult adaptive_sampler_unload(AdaptiveSampler* sampler);
 LuminaryResult adaptive_sampler_destroy(AdaptiveSampler** sampler);
@@ -91,15 +110,17 @@ struct DeviceAdaptiveSampler {
   DEVICE uint32_t* subtile_last_blocks;
   uint32_t allocated_block_sample_counts_count;
   DEVICE uint32_t* block_sample_counts;
+  DEVICE uint32_t* secondary_block_sample_counts;
   uint32_t allocated_chunk_blocks_count;
   DEVICE uint32_t* slot_block_ids;
+  STAGING uint32_t* slot_block_ids_staging;
   DEVICE uint32_t* chunk_block_sample_counts;
   DEVICE uint32_t* chunk_block_sample_offsets;
-  DEVICE uint32_t* next_block_id;
   DEVICE uint32_t* converged_pixels;
   STAGING uint32_t* converged_pixels_staging;
   DEVICE uint32_t* chunk_total_tasks;
   STAGING uint32_t* chunk_total_tasks_staging;
+  bool has_occupied_slots;
 } typedef DeviceAdaptiveSampler;
 
 LuminaryResult device_adaptive_sampler_create(DeviceAdaptiveSampler** sampler);
@@ -112,8 +133,8 @@ DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_ensure_stage(
   DeviceAdaptiveSampler* sampler, Device* device, DeviceRenderer* renderer, AdaptiveSampler* shared_sampler, bool* buffers_have_changed);
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_reset_error_threshold(DeviceAdaptiveSampler* sampler, CUstream stream);
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_prepare_error_threshold_chunk(
-  DeviceAdaptiveSampler* sampler, Device* device, uint32_t initial_samples, float error_threshold, CUstream stream, uint32_t* total_tasks,
-  uint32_t* converged_pixels, bool* buffers_have_changed);
+  DeviceAdaptiveSampler* sampler, AdaptiveSampler* shared_sampler, Device* device, uint32_t initial_samples, float error_threshold,
+  CUstream stream, uint32_t* total_tasks, uint32_t* converged_pixels, bool* buffers_have_changed);
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_destroy(DeviceAdaptiveSampler** sampler);
 
 LuminaryResult device_sample_allocation_step_next(DeviceSampleAllocation* allocation);

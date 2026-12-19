@@ -26,6 +26,7 @@ struct DeviceRendererQueueArgs {
   float error_threshold;
   uint32_t max_sampling_rate;
   ShadingMode shading_mode;
+  AdaptiveSampler* shared_sampler;
 } typedef DeviceRendererQueueArgs;
 
 #ifdef DEVICE_RENDERER_DO_PER_KERNEL_TIMING
@@ -69,6 +70,7 @@ struct DeviceRendererErrorThresholdState {
   _Atomic uint32_t converged_pixels;
   _Atomic uint32_t total_pixels;
   _Atomic bool active;
+  _Atomic bool initialized;
   _Atomic bool finished;
   _Atomic uint64_t start_timestamp;
   _Atomic double finish_elapsed_time;

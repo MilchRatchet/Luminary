@@ -63,6 +63,10 @@ static const CUDAKernelConfig cuda_kernel_configs[CUDA_KERNEL_TYPE_COUNT] = {
   [CUDA_KERNEL_TYPE_OMM_GATHER_ARRAY_FORMAT_4] =
     {.name = "omm_gather_array_format_4", .param_size = sizeof(KernelArgsOMMGatherArrayFormat4)},
   [CUDA_KERNEL_TYPE_BUFFER_ADD] = {.name = "buffer_add", .param_size = sizeof(KernelArgsBufferAdd)},
+  [CUDA_KERNEL_TYPE_BUFFER_MERGE_ERROR_THRESHOLD] =
+    {.name = "buffer_merge_error_threshold", .param_size = sizeof(KernelArgsBufferMergeErrorThreshold)},
+  [CUDA_KERNEL_TYPE_BUFFER_MERGE_ERROR_THRESHOLD_COUNTS] =
+    {.name = "buffer_merge_error_threshold_counts", .param_size = sizeof(KernelArgsBufferMergeErrorThresholdCounts)},
   [CUDA_KERNEL_TYPE_MIPMAP_GENERATE_LEVEL_3D_RGBA8] =
     {.name = "mipmap_generate_level_3D_RGBA8", .param_size = sizeof(KernelArgsMipmapGenerateLevel3DRGBA8)},
   [CUDA_KERNEL_TYPE_MIPMAP_GENERATE_LEVEL_2D_RGBA8] =

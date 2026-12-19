@@ -136,8 +136,32 @@ static LuminaryResult _device_manager_handle_device_render_continue(DeviceManage
   if (callback_is_valid == false)
     return LUMINARY_SUCCESS;
 
-  __FAILURE_HANDLE(device_finish_render_iteration(device, device_manager->adaptive_sampler, data));
-  __FAILURE_HANDLE(device_handle_result_sharing(device, device_manager->result_interface));
+  if (device->is_main_device) {
+    __FAILURE_HANDLE(device_handle_result_sharing(device, device_manager->result_interface));
+    __FAILURE_HANDLE(device_finish_render_iteration(device, device_manager->adaptive_sampler, data));
+  }
+  else {
+    __FAILURE_HANDLE(device_finish_render_iteration(device, device_manager->adaptive_sampler, data));
+    __FAILURE_HANDLE(device_handle_result_sharing(device, device_manager->result_interface));
+  }
+
+  if (device->context->renderer->args.enable_error_threshold && device->context->renderer->error_threshold.finished) {
+    bool all_flushed = false;
+    __FAILURE_HANDLE(adaptive_sampler_mark_error_threshold_device_flushed(device_manager->adaptive_sampler, device->index, &all_flushed));
+
+    Device* main_device = device_manager->devices[device_manager->main_device_index];
+    if (all_flushed && main_device->context->renderer->error_threshold.finished) {
+      CUDA_FAILURE_HANDLE(cuCtxPushCurrent(main_device->cuda_ctx));
+      __FAILURE_HANDLE(device_result_interface_gather_results(device_manager->result_interface, main_device));
+      CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&main_device->cuda_ctx));
+
+      const uint32_t output_event_id = (main_device->context->renderer->event_id > 0) ? (main_device->context->renderer->event_id - 1) : 0;
+      __FAILURE_HANDLE(device_context_output_sample(main_device->context, output_event_id));
+    }
+
+    return LUMINARY_SUCCESS;
+  }
+
   __FAILURE_HANDLE(device_continue_render(device));
 
   return LUMINARY_SUCCESS;
@@ -268,8 +292,7 @@ static LuminaryResult _device_manager_sky_hdri_progress_callback(
   DeviceManager* device_manager = (DeviceManager*) user_data;
   __CHECK_NULL_ARGUMENT(device_manager);
 
-  return host_publish_auxiliary_output(
-    device_manager->host, LUMINARY_AUXILIARY_OUTPUT_SKY_HDRI, image, width, height, progress, 0.0f);
+  return host_publish_auxiliary_output(device_manager->host, LUMINARY_AUXILIARY_OUTPUT_SKY_HDRI, image, width, height, progress, 0.0f);
 }
 
 static LuminaryResult _device_manager_handle_scene_updates_deferred_work(DeviceManager* device_manager, void* args, bool* defer_execution) {
@@ -488,8 +511,8 @@ static LuminaryResult _device_manager_handle_scene_updates_queue_work(DeviceMana
       device_manager->adaptive_sampler, &main_device->context->renderer->sample_allocation, num_initial_samples));
 
     DeviceRendererQueueArgs render_args;
-    render_args.max_depth                         = min(scene->settings.max_ray_depth, PATH_ID_DEPTH_MASK);
-    render_args.enable_adaptive_sampling          = scene->settings.adaptive_sampling_settings.enable;
+    render_args.max_depth                = min(scene->settings.max_ray_depth, PATH_ID_DEPTH_MASK);
+    render_args.enable_adaptive_sampling = scene->settings.adaptive_sampling_settings.enable;
     render_args.enable_error_threshold =
       scene->settings.adaptive_sampling_settings.enable && scene->settings.adaptive_sampling_settings.use_error_threshold;
     render_args.error_threshold                   = scene->settings.adaptive_sampling_settings.error_threshold;
@@ -503,9 +526,19 @@ static LuminaryResult _device_manager_handle_scene_updates_queue_work(DeviceMana
     render_args.render_procedural_sky             = true;  // TODO: If possible do non procedural sky in another kernel.
     render_args.adaptive_sampling_update_interval = scene->settings.adaptive_sampling_settings.update_interval;
     render_args.shading_mode                      = scene->settings.shading_mode;
+    render_args.shared_sampler                    = device_manager->adaptive_sampler;
+
+    if (render_args.enable_error_threshold) {
+      __FAILURE_HANDLE_CRITICAL(adaptive_sampler_reset_error_threshold(device_manager->adaptive_sampler));
+    }
 
     for (uint32_t device_id = 0; device_id < device_count; device_id++) {
       Device* device = device_manager->devices[device_id];
+
+      if (render_args.enable_error_threshold) {
+        __FAILURE_HANDLE_CRITICAL(adaptive_sampler_set_error_threshold_device_active(
+          device_manager->adaptive_sampler, device->index, device->state == DEVICE_STATE_ENABLED));
+      }
 
       if (device->state != DEVICE_STATE_ENABLED)
         continue;

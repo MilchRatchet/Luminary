@@ -10,6 +10,9 @@ struct DeviceResultEntry {
   uint32_t num_stage_executions[ADAPTIVE_SAMPLER_NUM_STAGES + 1];
   STAGING float* frame_first_moment[FRAME_CHANNEL_COUNT];
   STAGING float* frame_second_moment_luminance;
+  STAGING uint32_t* block_sample_counts;
+  uint32_t block_sample_counts_count;
+  bool is_error_threshold;
   CUevent available_event;
   uint32_t consumer_event_id;
   bool queued;
@@ -38,6 +41,7 @@ LuminaryResult device_result_interface_set_pixel_count(
   DeviceResultInterface* interface, uint32_t width, uint32_t height, bool* entries_must_be_freed);
 DEVICE_CTX_FUNC LuminaryResult device_result_interface_free_entries(DeviceResultInterface* interface, uint32_t device_id);
 DEVICE_CTX_FUNC LuminaryResult device_result_interface_queue_result(DeviceResultInterface* interface, Device* device);
+DEVICE_CTX_FUNC LuminaryResult device_result_interface_queue_result_force(DeviceResultInterface* interface, Device* device);
 DEVICE_CTX_FUNC LuminaryResult device_result_interface_gather_results(DeviceResultInterface* interface, Device* device);
 LuminaryResult device_result_interface_destroy(DeviceResultInterface** interface);
 

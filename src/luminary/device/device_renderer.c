@@ -71,6 +71,7 @@ static LuminaryResult _device_renderer_init_new_render(DeviceRenderer* renderer,
   renderer->error_threshold.converged_pixels    = 0;
   renderer->error_threshold.total_pixels        = 0;
   renderer->error_threshold.finish_elapsed_time = 0.0;
+  renderer->error_threshold.initialized         = false;
   renderer->error_threshold.finished            = false;
   if (args->enable_error_threshold) {
     uint64_t start_ts = 0;
@@ -219,8 +220,9 @@ static LuminaryResult _device_renderer_queue_sample_start(DeviceRenderer* render
   __FAILURE_HANDLE(device_memset(device->work_buffers->task_queues, 0, 0, sizeof(DeviceTaskQueue) * thread_count, renderer->stream));
   __FAILURE_HANDLE(device_memset(device->work_buffers->trace_counts, 0, 0, sizeof(uint16_t) * thread_count, renderer->stream));
 
-  if (renderer->args.enable_error_threshold && _device_renderer_is_first_sample(renderer)) {
-    const size_t moment_buffer_size = sizeof(float) * device->work_buffers->allocated_internal_pixel_count;
+  if (renderer->args.enable_error_threshold && renderer->error_threshold.initialized == false) {
+    renderer->error_threshold.initialized = true;
+    const size_t moment_buffer_size       = sizeof(float) * device->work_buffers->allocated_internal_pixel_count;
     for (uint32_t channel_id = 0; channel_id < FRAME_CHANNEL_COUNT; channel_id++) {
       __FAILURE_HANDLE(device_memset(device->work_buffers->frame_first_moment[channel_id], 0, 0, moment_buffer_size, renderer->stream));
     }
@@ -466,9 +468,9 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
       bool buffers_have_changed = false;
       uint32_t converged_pixels = 0;
       __FAILURE_HANDLE(device_adaptive_sampler_prepare_error_threshold_chunk(
-        device->adaptive_sampler, device, renderer->args.adaptive_sampling_update_interval, renderer->args.error_threshold,
-        renderer->stream, &renderer->error_threshold.total_tasks, &converged_pixels, &buffers_have_changed));
-      renderer->error_threshold.converged_pixels = converged_pixels;
+        device->adaptive_sampler, renderer->args.shared_sampler, device, renderer->args.adaptive_sampling_update_interval,
+        renderer->args.error_threshold, renderer->stream, &renderer->error_threshold.total_tasks, &converged_pixels,
+        &buffers_have_changed));
 
       if (buffers_have_changed) {
         CUdeviceptr adaptive_sampling_subtile_block_index_ptr = DEVICE_CUPTR(device->adaptive_sampler->subtile_last_blocks);
@@ -480,14 +482,27 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
       }
 
       if (renderer->error_threshold.total_tasks == 0) {
+        uint32_t total_converged_pixels = converged_pixels;
+        bool all_finished               = true;
+        __FAILURE_HANDLE(adaptive_sampler_mark_error_threshold_device_finished(
+          renderer->args.shared_sampler, device->index, converged_pixels, &total_converged_pixels, &all_finished));
+
+        renderer->error_threshold.converged_pixels    = total_converged_pixels;
         renderer->error_threshold.finish_elapsed_time = _thread_status_get_elapsed_time(renderer->error_threshold.start_timestamp);
         renderer->error_threshold.finished            = true;
         renderer->status_flags &= ~DEVICE_RENDERER_STATUS_FLAG_IN_PROGRESS;
         renderer->status_flags |= DEVICE_RENDERER_STATUS_FLAG_FINISHED;
+
+        __FAILURE_HANDLE(_device_renderer_queue_continue_callback(renderer, device, shared_callback_data));
         CUDA_FAILURE_HANDLE(cuEventRecord(renderer->renderer_ready, renderer->stream));
         CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_main, renderer->renderer_ready, CU_EVENT_WAIT_DEFAULT));
         return LUMINARY_SUCCESS;
       }
+
+      uint32_t total_converged_pixels = converged_pixels;
+      __FAILURE_HANDLE(adaptive_sampler_update_error_threshold_device_progress(
+        renderer->args.shared_sampler, device->index, converged_pixels, &total_converged_pixels));
+      renderer->error_threshold.converged_pixels = total_converged_pixels;
     }
   }
 

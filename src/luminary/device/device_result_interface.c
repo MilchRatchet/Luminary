@@ -41,6 +41,10 @@ static LuminaryResult _device_result_interface_entry_allocate(DeviceResultInterf
     &entry->frame_second_moment_luminance, pixel_count * sizeof(float),
     DEVICE_MEMORY_STAGING_FLAG_PCIE_TRANSFER_ONLY | DEVICE_MEMORY_STAGING_FLAG_SHARED));
 
+  entry->block_sample_counts       = (uint32_t*) 0;
+  entry->block_sample_counts_count = 0;
+  entry->is_error_threshold        = false;
+
   CUDA_FAILURE_HANDLE(cuEventCreate(&entry->available_event, CU_EVENT_DISABLE_TIMING));
 
   entry->consumer_event_id = RESULT_INTERFACE_CONSUMER_EVENT_ID_INVALID;
@@ -64,6 +68,11 @@ static LuminaryResult _device_result_interface_entry_free(DeviceResultInterface*
   }
 
   __FAILURE_HANDLE(device_free_staging(&entry->frame_second_moment_luminance));
+
+  if (entry->block_sample_counts) {
+    __FAILURE_HANDLE(device_free_staging(&entry->block_sample_counts));
+    entry->block_sample_counts_count = 0;
+  }
 
   CUDA_FAILURE_HANDLE(cuEventDestroy(entry->available_event));
 
@@ -120,23 +129,44 @@ LuminaryResult device_result_interface_free_entries(DeviceResultInterface* inter
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult device_result_interface_queue_result(DeviceResultInterface* interface, Device* device) {
+static LuminaryResult _device_result_interface_queue_result_impl(DeviceResultInterface* interface, Device* device, bool force) {
   __CHECK_NULL_ARGUMENT(interface);
   __CHECK_NULL_ARGUMENT(device);
 
   __DEBUG_ASSERT(device->is_main_device == false);
 
-  uint32_t recommended_sample_count;
-  __FAILURE_HANDLE(device_get_recommended_sample_queue_counts(device, &recommended_sample_count));
+  if (force == false) {
+    uint32_t recommended_sample_count;
+    __FAILURE_HANDLE(device_get_recommended_sample_queue_counts(device, &recommended_sample_count));
 
-  uint32_t aggregate_sample_count;
-  __FAILURE_HANDLE(device_renderer_get_total_executed_samples(device->context->renderer, &aggregate_sample_count));
+    uint32_t aggregate_sample_count;
+    __FAILURE_HANDLE(device_renderer_get_total_executed_samples(device->context->renderer, &aggregate_sample_count));
 
-  if (aggregate_sample_count < recommended_sample_count)
-    return LUMINARY_SUCCESS;
+    if (aggregate_sample_count < recommended_sample_count)
+      return LUMINARY_SUCCESS;
+  }
 
   __FAILURE_HANDLE_LOCK_CRITICAL();
   __FAILURE_HANDLE_CRITICAL(mutex_lock(interface->mutex));
+
+  const bool is_error_threshold = device->context->renderer->args.enable_error_threshold;
+  if (is_error_threshold && device->context->renderer->error_threshold.finished == false) {
+    uint32_t num_queued_results = 0;
+    __FAILURE_HANDLE_CRITICAL(array_get_num_elements(interface->queued_results, &num_queued_results));
+
+    bool already_queued = false;
+    for (uint32_t q = 0; q < num_queued_results; q++) {
+      if (interface->queued_results[q].device_id == device->index) {
+        already_queued = true;
+        break;
+      }
+    }
+
+    if (already_queued) {
+      __FAILURE_HANDLE(mutex_unlock(interface->mutex));
+      return LUMINARY_SUCCESS;
+    }
+  }
 
   uint32_t currently_allocated_results;
   __FAILURE_HANDLE_CRITICAL(array_get_num_elements(interface->allocated_results[device->index], &currently_allocated_results));
@@ -182,9 +212,38 @@ LuminaryResult device_result_interface_queue_result(DeviceResultInterface* inter
     entry->frame_second_moment_luminance, device->work_buffers->frame_second_moment_luminance, 0, pixel_count * sizeof(float),
     device->stream_main));
 
+  const uint32_t block_count =
+    (is_error_threshold && device->adaptive_sampler) ? device->adaptive_sampler->allocated_block_sample_counts_count : 0;
+
+  entry->is_error_threshold = is_error_threshold;
+
+  if (block_count > 0) {
+    if (entry->block_sample_counts_count != block_count) {
+      if (entry->block_sample_counts) {
+        __FAILURE_HANDLE_CRITICAL(device_free_staging(&entry->block_sample_counts));
+      }
+
+      __FAILURE_HANDLE_CRITICAL(device_malloc_staging(
+        &entry->block_sample_counts, block_count * sizeof(uint32_t),
+        DEVICE_MEMORY_STAGING_FLAG_PCIE_TRANSFER_ONLY | DEVICE_MEMORY_STAGING_FLAG_SHARED));
+      entry->block_sample_counts_count = block_count;
+    }
+
+    __FAILURE_HANDLE_CRITICAL(device_download(
+      entry->block_sample_counts, device->adaptive_sampler->block_sample_counts, 0, block_count * sizeof(uint32_t), device->stream_main));
+  }
+  else {
+    entry->block_sample_counts_count = 0;
+  }
+
   CUDA_FAILURE_HANDLE(cuEventRecord(entry->available_event, device->stream_main));
 
-  __FAILURE_HANDLE_CRITICAL(device_renderer_externalize_samples(device->context->renderer, entry->num_stage_executions));
+  if (is_error_threshold) {
+    memset(entry->num_stage_executions, 0, sizeof(entry->num_stage_executions));
+  }
+  else {
+    __FAILURE_HANDLE_CRITICAL(device_renderer_externalize_samples(device->context->renderer, entry->num_stage_executions));
+  }
 
   DeviceResultMap map;
   map.allocation_id = selected_result;
@@ -198,6 +257,14 @@ LuminaryResult device_result_interface_queue_result(DeviceResultInterface* inter
   __FAILURE_HANDLE_CHECK_CRITICAL();
 
   return LUMINARY_SUCCESS;
+}
+
+LuminaryResult device_result_interface_queue_result(DeviceResultInterface* interface, Device* device) {
+  return _device_result_interface_queue_result_impl(interface, device, false);
+}
+
+LuminaryResult device_result_interface_queue_result_force(DeviceResultInterface* interface, Device* device) {
+  return _device_result_interface_queue_result_impl(interface, device, true);
 }
 
 static LuminaryResult _device_result_interface_update_buffer(
@@ -233,6 +300,52 @@ static LuminaryResult _device_result_interface_update_buffer(
     __FAILURE_HANDLE(kernel_execute_custom(
       device->cuda_kernels[CUDA_KERNEL_TYPE_BUFFER_ADD], MAX_THREADS_PER_BLOCK, 1, 1, num_blocks_this_iteration, 1, 1, &args,
       device->stream_main));
+
+    num_remaining_elements -= num_elements_this_iteration;
+    element_offset += num_elements_this_iteration;
+  }
+
+  return LUMINARY_SUCCESS;
+}
+
+static LuminaryResult _device_result_interface_merge_error_threshold_buffer(
+  DeviceResultInterface* interface, Device* device, DEVICE void* dst, STAGING void* src, uint32_t num_elements,
+  DEVICE const uint32_t* src_block_sample_counts, uint32_t block_grid_width) {
+  __CHECK_NULL_ARGUMENT(interface);
+  __CHECK_NULL_ARGUMENT(device);
+  __CHECK_NULL_ARGUMENT(dst);
+  __CHECK_NULL_ARGUMENT(src);
+  __CHECK_NULL_ARGUMENT(src_block_sample_counts);
+
+  size_t allocated_swap_size;
+  __FAILURE_HANDLE(device_memory_get_size(device->work_buffers->frame_swap, &allocated_swap_size));
+
+  const uint32_t max_elements_per_iteration = min(device->properties.max_block_count * 128 * 4, allocated_swap_size / sizeof(float));
+
+  uint32_t element_offset         = 0;
+  uint32_t num_remaining_elements = num_elements;
+
+  while (num_remaining_elements > 0) {
+    const uint32_t num_elements_this_iteration = min(max_elements_per_iteration, num_remaining_elements);
+
+    __FAILURE_HANDLE(device_upload(
+      device->work_buffers->frame_swap, ((float*) src) + element_offset, 0, num_elements_this_iteration * sizeof(float),
+      device->stream_main));
+
+    const uint32_t num_blocks_this_iteration =
+      (num_elements_this_iteration + (4 * MAX_THREADS_PER_BLOCK - 1)) / (4 * MAX_THREADS_PER_BLOCK);
+
+    KernelArgsBufferMergeErrorThreshold args;
+    args.dst                     = (float*) DEVICE_CUPTR_OFFSET(dst, element_offset * sizeof(float));
+    args.src                     = DEVICE_PTR(device->work_buffers->frame_swap);
+    args.src_block_sample_counts = src_block_sample_counts;
+    args.element_offset          = element_offset;
+    args.num_elements            = num_elements_this_iteration;
+    args.block_grid_width        = block_grid_width;
+
+    __FAILURE_HANDLE(kernel_execute_custom(
+      device->cuda_kernels[CUDA_KERNEL_TYPE_BUFFER_MERGE_ERROR_THRESHOLD], MAX_THREADS_PER_BLOCK, 1, 1, num_blocks_this_iteration, 1, 1,
+      &args, device->stream_main));
 
     num_remaining_elements -= num_elements_this_iteration;
     element_offset += num_elements_this_iteration;
@@ -296,13 +409,45 @@ LuminaryResult device_result_interface_gather_results(DeviceResultInterface* int
 
     CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_main, entry->available_event, CU_EVENT_WAIT_DEFAULT));
 
-    for (uint32_t channel_id = 0; channel_id < FRAME_CHANNEL_COUNT; channel_id++) {
-      __FAILURE_HANDLE(_device_result_interface_update_buffer(
-        interface, device, device->work_buffers->frame_first_moment[channel_id], entry->frame_first_moment[channel_id], pixel_count));
-    }
+    if (
+      entry->is_error_threshold && entry->block_sample_counts_count > 0 && device->adaptive_sampler
+      && device->adaptive_sampler->block_sample_counts && device->adaptive_sampler->secondary_block_sample_counts
+      && device->adaptive_sampler->allocated_block_sample_counts_count == entry->block_sample_counts_count) {
+      const uint32_t block_count = entry->block_sample_counts_count;
 
-    __FAILURE_HANDLE(_device_result_interface_update_buffer(
-      interface, device, device->work_buffers->frame_second_moment_luminance, entry->frame_second_moment_luminance, pixel_count));
+      __FAILURE_HANDLE(device_upload(
+        device->adaptive_sampler->secondary_block_sample_counts, entry->block_sample_counts, 0, block_count * sizeof(uint32_t),
+        device->stream_main));
+
+      for (uint32_t channel_id = 0; channel_id < FRAME_CHANNEL_COUNT; channel_id++) {
+        __FAILURE_HANDLE(_device_result_interface_merge_error_threshold_buffer(
+          interface, device, device->work_buffers->frame_first_moment[channel_id], entry->frame_first_moment[channel_id], pixel_count,
+          DEVICE_PTR(device->adaptive_sampler->secondary_block_sample_counts), device->adaptive_sampler->render_width));
+      }
+
+      __FAILURE_HANDLE(_device_result_interface_merge_error_threshold_buffer(
+        interface, device, device->work_buffers->frame_second_moment_luminance, entry->frame_second_moment_luminance, pixel_count,
+        DEVICE_PTR(device->adaptive_sampler->secondary_block_sample_counts), device->adaptive_sampler->render_width));
+
+      KernelArgsBufferMergeErrorThresholdCounts count_args;
+      count_args.dst        = DEVICE_PTR(device->adaptive_sampler->block_sample_counts);
+      count_args.src        = DEVICE_PTR(device->adaptive_sampler->secondary_block_sample_counts);
+      count_args.num_blocks = block_count;
+
+      const uint32_t num_blocks = (block_count + (MAX_THREADS_PER_BLOCK - 1)) / MAX_THREADS_PER_BLOCK;
+      __FAILURE_HANDLE(kernel_execute_custom(
+        device->cuda_kernels[CUDA_KERNEL_TYPE_BUFFER_MERGE_ERROR_THRESHOLD_COUNTS], MAX_THREADS_PER_BLOCK, 1, 1, num_blocks, 1, 1,
+        &count_args, device->stream_main));
+    }
+    else {
+      for (uint32_t channel_id = 0; channel_id < FRAME_CHANNEL_COUNT; channel_id++) {
+        __FAILURE_HANDLE(_device_result_interface_update_buffer(
+          interface, device, device->work_buffers->frame_first_moment[channel_id], entry->frame_first_moment[channel_id], pixel_count));
+      }
+
+      __FAILURE_HANDLE(_device_result_interface_update_buffer(
+        interface, device, device->work_buffers->frame_second_moment_luminance, entry->frame_second_moment_luminance, pixel_count));
+    }
 
     if (entry->consumer_event_id == RESULT_INTERFACE_CONSUMER_EVENT_ID_INVALID) {
       __FAILURE_HANDLE(_device_result_interface_get_consumer_event(interface, &entry->consumer_event_id));

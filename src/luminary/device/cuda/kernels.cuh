@@ -963,4 +963,61 @@ LUMINARY_KERNEL void buffer_add(const KernelArgsBufferAdd args) {
   __stwt((float4*) (args.dst + offset), dst_data);
 }
 
+LUMINARY_KERNEL void buffer_merge_error_threshold(const KernelArgsBufferMergeErrorThreshold args) {
+  static_assert(MAX_THREADS_PER_BLOCK == 128, "This assumes this threads per blocks value.");
+  uint32_t local_idx = THREAD_ID * 4;
+  if (local_idx >= args.num_elements)
+    return;
+
+  const uint32_t pixel_idx = args.element_offset + local_idx;
+  const uint32_t y         = pixel_idx / device.settings.width;
+  const uint32_t x         = pixel_idx - y * device.settings.width;
+  const uint32_t rel_y     = y - device.settings.window_y;
+  const uint32_t rel_x     = x - device.settings.window_x;
+
+  // Fast path: 4 consecutive pixels aligned inside a single 4x4 block and fully inside the render window.
+  if (
+    local_idx + 4 <= args.num_elements && rel_y < device.settings.window_height && (rel_x + 3) < device.settings.window_width
+    && (rel_x & ADAPTIVE_SAMPLING_BLOCK_SIZE_MASK) == 0 && x + 3 < device.settings.width) {
+    const uint32_t block_id =
+      (rel_x >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + (rel_y >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) * args.block_grid_width;
+
+    if (__ldg(args.src_block_sample_counts + block_id) > 0) {
+      const float4 src_data = __ldcs((const float4*) (args.src + local_idx));
+      __stwt((float4*) (args.dst + local_idx), src_data);
+    }
+
+    return;
+  }
+
+  const uint32_t end_idx = min(local_idx + 4, args.num_elements);
+  for (; local_idx < end_idx; local_idx++) {
+    const uint32_t p_idx = args.element_offset + local_idx;
+    const uint32_t py    = p_idx / device.settings.width;
+    const uint32_t px    = p_idx - py * device.settings.width;
+    const uint32_t p_rx  = px - device.settings.window_x;
+    const uint32_t p_ry  = py - device.settings.window_y;
+    if (p_rx >= device.settings.window_width || p_ry >= device.settings.window_height)
+      continue;
+
+    const uint32_t block_id =
+      (p_rx >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + (p_ry >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) * args.block_grid_width;
+
+    if (__ldg(args.src_block_sample_counts + block_id) > 0) {
+      __stwt(args.dst + local_idx, __ldcs(args.src + local_idx));
+    }
+  }
+}
+
+LUMINARY_KERNEL void buffer_merge_error_threshold_counts(const KernelArgsBufferMergeErrorThresholdCounts args) {
+  const uint32_t block_id = THREAD_ID;
+  if (block_id >= args.num_blocks)
+    return;
+
+  const uint32_t src_count = __ldcs(args.src + block_id);
+  if (src_count > 0) {
+    __stwt(args.dst + block_id, src_count);
+  }
+}
+
 #endif /* CU_KERNELS_H */

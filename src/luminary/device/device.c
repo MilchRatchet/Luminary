@@ -1479,7 +1479,13 @@ LuminaryResult device_finish_render_iteration(Device* device, AdaptiveSampler* s
   __FAILURE_HANDLE(device_renderer_finish_iteration(device->context->renderer, new_undersampling_state != 0));
 
   if (device->is_main_device) {
-    __FAILURE_HANDLE(device_context_output_sample(device->context, callback_data->render_event_id));
+    const bool is_error_threshold = device->context->renderer->args.enable_error_threshold;
+    if (is_error_threshold == false) {
+      __FAILURE_HANDLE(device_context_output_sample(device->context, callback_data->render_event_id));
+    }
+    else if (device->context->renderer->error_threshold.finished == false && device->context->output->recurring_outputs_enabled) {
+      __FAILURE_HANDLE(device_context_output_sample(device->context, callback_data->render_event_id));
+    }
   }
 
   __FAILURE_HANDLE(device_renderer_allocate_sample(device->context->renderer, sampler));
@@ -1556,6 +1562,9 @@ LuminaryResult device_handle_result_sharing(Device* device, DeviceResultInterfac
   if (device->is_main_device) {
     __FAILURE_HANDLE(device_result_interface_gather_results(interface, device));
   }
+  else if (device->context->renderer->args.enable_error_threshold) {
+    __FAILURE_HANDLE(device_result_interface_queue_result_force(interface, device));
+  }
   else {
     __FAILURE_HANDLE(device_result_interface_queue_result(interface, device));
   }
@@ -1572,7 +1581,11 @@ LuminaryResult device_get_recommended_sample_queue_counts(Device* device, uint32
   uint32_t tile_count;
   __FAILURE_HANDLE(device_renderer_get_tile_count(device->context->renderer, device, 0, &tile_count));
 
-  *recommended_count = (512 + tile_count - 1) / tile_count;
+  if (tile_count == 0) {
+    tile_count = 1;
+  }
+
+  *recommended_count = min((512u + tile_count - 1u) / tile_count, 255u);
 
   return LUMINARY_SUCCESS;
 }

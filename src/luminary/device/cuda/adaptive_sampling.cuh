@@ -387,6 +387,25 @@ LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const Kerne
   // Two active slots (4x4 blocks) per warp
   const uint32_t slot = THREAD_ID >> (WARP_SIZE_LOG - 1);
 
+  if (args.init_only != 0) {
+    if (slot < args.slot_count && (THREAD_ID & (WARP_SIZE_MASK >> 1)) == 0) {
+      const uint32_t global_block = __ldg(device.ptrs.adaptive_sampling_slot_block_ids + slot);
+      if (global_block != UINT32_MAX && __ldg(device.ptrs.adaptive_sampling_block_sample_counts + global_block) == 0) {
+        const uint32_t q                                                = min(args.initial_samples, MAX_NUM_GLOBAL_SAMPLES);
+        device.ptrs.adaptive_sampling_chunk_block_sample_offsets[slot]  = 0;
+        device.ptrs.adaptive_sampling_chunk_block_sample_counts[slot]   = q;
+        device.ptrs.adaptive_sampling_block_sample_counts[global_block] = q;
+
+        const uint32_t block_tasks       = q << (2 * ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG);
+        args.dst_block_task_counts[slot] = block_tasks;
+        if (block_tasks > 0) {
+          atomicAdd(args.dst_total_tasks, block_tasks);
+        }
+      }
+    }
+    return;
+  }
+
   uint32_t global_block = UINT32_MAX;
   uint32_t n            = 0;
   float coeff_variation = 0.0f;
@@ -442,7 +461,7 @@ LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const Kerne
         }
       }
 
-      // Block converged (or hit max samples) -> vacate slot so we can pull the next block immediately.
+      // Block converged (or hit max samples) -> vacate slot so the host scheduler can assign the next block.
       if (q == 0) {
         const uint32_t block_size = 1u << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG;
         const uint32_t block_y    = global_block / args.block_grid_width;
@@ -450,8 +469,7 @@ LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const Kerne
         const uint32_t start_x    = block_x << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG;
         const uint32_t start_y    = block_y << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG;
         const uint32_t valid_w    = (start_x < device.settings.window_width) ? min(block_size, device.settings.window_width - start_x) : 0u;
-        const uint32_t valid_h =
-          (start_y < device.settings.window_height) ? min(block_size, device.settings.window_height - start_y) : 0u;
+        const uint32_t valid_h = (start_y < device.settings.window_height) ? min(block_size, device.settings.window_height - start_y) : 0u;
         const uint32_t block_pixels = valid_w * valid_h;
         if (block_pixels > 0) {
           atomicAdd(args.dst_converged_pixels, block_pixels);
@@ -461,29 +479,7 @@ LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const Kerne
       }
     }
 
-    // Slot is empty -> grab the next unstarted block in Hilbert order and queue k initial samples.
-    if (global_block == UINT32_MAX) {
-      const uint32_t hilbert_total = args.hilbert_dim * args.hilbert_dim;
-      while (true) {
-        const uint32_t d = atomicAdd(args.next_block_id, 1u);
-        if (d >= hilbert_total) {
-          break;
-        }
-
-        uint32_t bx;
-        uint32_t by;
-        adaptive_sampling_hilbert_d2xy(args.hilbert_dim, d, bx, by);
-
-        if (bx < args.block_grid_width && by < args.block_grid_height) {
-          global_block = bx + by * args.block_grid_width;
-          n            = 0;
-          q            = min(args.initial_samples, MAX_NUM_GLOBAL_SAMPLES);
-          break;
-        }
-      }
-    }
-
-    device.ptrs.adaptive_sampling_slot_block_ids[slot]            = global_block;
+    device.ptrs.adaptive_sampling_slot_block_ids[slot]             = global_block;
     device.ptrs.adaptive_sampling_chunk_block_sample_offsets[slot] = n;
     device.ptrs.adaptive_sampling_chunk_block_sample_counts[slot]  = q;
     if (q > 0) {

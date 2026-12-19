@@ -9,6 +9,21 @@ struct KernelArgsBufferAdd {
   uint32_t num_elements;
 } typedef KernelArgsBufferAdd;
 
+struct KernelArgsBufferMergeErrorThreshold {
+  float* dst;
+  const float* src;
+  const uint32_t* src_block_sample_counts;
+  uint32_t element_offset;
+  uint32_t num_elements;
+  uint32_t block_grid_width;
+} typedef KernelArgsBufferMergeErrorThreshold;
+
+struct KernelArgsBufferMergeErrorThresholdCounts {
+  uint32_t* dst;
+  const uint32_t* src;
+  uint32_t num_blocks;
+} typedef KernelArgsBufferMergeErrorThresholdCounts;
+
 struct KernelArgsBSDFGenerateSSLUT {
   uint16_t* dst;
 } typedef KernelArgsBSDFGenerateSSLUT;
@@ -288,10 +303,9 @@ struct KernelArgsAdaptiveSamplingComputeErrorThresholdChunk {
   uint32_t slot_count;
   uint32_t block_grid_width;
   uint32_t block_grid_height;
-  uint32_t hilbert_dim;
   uint32_t initial_samples;
+  uint32_t init_only;
   float error_threshold;
-  uint32_t* next_block_id;
   uint32_t* dst_block_task_counts;
   uint32_t* dst_total_tasks;
   uint32_t* dst_converged_pixels;
