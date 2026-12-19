@@ -108,7 +108,8 @@ static void _argument_parser_arg_func_samples(ArgumentParser* parser, LuminaryHo
     return;
   }
 
-  parser->results.cli_samples = samples;
+  parser->results.cli_samples           = samples;
+  parser->results.cli_samples_specified = true;
 }
 
 static void _argument_parser_arg_func_benchmark(

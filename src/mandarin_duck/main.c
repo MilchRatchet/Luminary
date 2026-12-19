@@ -36,6 +36,7 @@ int main(int argc, char* argv[]) {
     .num_benchmark_outputs = results->num_benchmark_outputs,
     .benchmark_name        = results->benchmark_name,
     .cli_samples           = results->cli_samples,
+    .cli_samples_specified = results->cli_samples_specified,
     .cli_format            = results->cli_format,
   };
 

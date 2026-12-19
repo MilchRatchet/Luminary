@@ -33,6 +33,7 @@ struct ArgumentParserResults {
   bool dry_run_requested;
   bool invalid_arguments;
   bool cli_mode;
+  bool cli_samples_specified;
   uint32_t cli_samples;
   LuminaryImageFileFormat cli_format;
   const char* output_directory;

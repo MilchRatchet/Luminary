@@ -15,6 +15,7 @@ struct MandarinDuckCreateInfo {
   uint32_t num_benchmark_outputs;
   const char* benchmark_name;
   uint32_t cli_samples;
+  bool cli_samples_specified;
   LuminaryImageFileFormat cli_format;
 } typedef MandarinDuckCreateInfo;
 
@@ -32,6 +33,7 @@ struct MandarinDuck {
   MandarinDuckBenchmarkOutput* benchmark_outputs;
   const char* benchmark_name;
   uint32_t cli_samples;
+  bool cli_use_final_frame;
   LuminaryImageFileFormat cli_format;
 } typedef MandarinDuck;
 

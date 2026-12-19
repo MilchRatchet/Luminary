@@ -1,10 +1,9 @@
 #include "mandarin_duck.h"
 
-#include "windows/auxiliary_output.h"
-
 #include <stdio.h>
 #include <string.h>
 
+#include "windows/auxiliary_output.h"
 #include "worker.h"
 
 static void _mandarin_duck_update_host_output_props(LuminaryHost* host) {
@@ -119,13 +118,21 @@ void mandarin_duck_create(MandarinDuck** _duck, MandarinDuckCreateInfo info) {
       _mandarin_duck_update_host_output_props(duck->host);
     } break;
     case MANDARIN_DUCK_MODE_CLI: {
-      duck->cli_samples = info.cli_samples;
-      duck->cli_format  = info.cli_format;
+      duck->cli_samples         = info.cli_samples;
+      duck->cli_format          = info.cli_format;
+      duck->cli_use_final_frame = (info.num_benchmark_outputs == 0) && (info.cli_samples_specified == false);
 
       LuminaryRendererSettings settings;
       LUM_FAILURE_HANDLE(luminary_host_get_settings(duck->host, &settings));
-      settings.adaptive_sampling_settings.enable              = true;
-      settings.adaptive_sampling_settings.use_error_threshold = true;
+      if (duck->cli_use_final_frame) {
+        // Force final frame rendering mode when neither --samples nor --benchmark is specified.
+        settings.adaptive_sampling_settings.enable              = true;
+        settings.adaptive_sampling_settings.use_error_threshold = true;
+      }
+      else {
+        // Benchmark and fixed-sample CLI outputs require full-frame renders rather than progressive error-threshold chunks.
+        settings.adaptive_sampling_settings.use_error_threshold = false;
+      }
       if (info.initial_window_width > 0)
         settings.width = info.initial_window_width;
       if (info.initial_window_height > 0)
