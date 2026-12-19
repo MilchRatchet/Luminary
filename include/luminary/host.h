@@ -48,6 +48,7 @@ LUMINARY_API LuminaryResult luminary_host_load_lum_file(LuminaryHost* host, cons
 LUMINARY_API LuminaryResult luminary_host_load_obj_file(LuminaryHost* host, LuminaryPath* path);
 
 LUMINARY_API LuminaryResult luminary_host_get_current_sample_time(LuminaryHost* host, double* time);
+LUMINARY_API LuminaryResult luminary_host_get_render_stats(LuminaryHost* host, LuminaryRenderStats* stats);
 
 LUMINARY_API LuminaryResult luminary_host_get_num_queue_workers(const LuminaryHost* host, uint32_t* num_queue_workers);
 

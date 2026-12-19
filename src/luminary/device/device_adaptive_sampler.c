@@ -456,6 +456,14 @@ static LuminaryResult _device_adaptive_sampler_free(DeviceAdaptiveSampler* sampl
     __FAILURE_HANDLE(device_free(&sampler->next_block_id));
   }
 
+  if (sampler->converged_pixels) {
+    __FAILURE_HANDLE(device_free(&sampler->converged_pixels));
+  }
+
+  if (sampler->converged_pixels_staging) {
+    __FAILURE_HANDLE(device_free_staging(&sampler->converged_pixels_staging));
+  }
+
   if (sampler->chunk_total_tasks) {
     __FAILURE_HANDLE(device_free(&sampler->chunk_total_tasks));
   }
@@ -583,6 +591,14 @@ LuminaryResult device_adaptive_sampler_update(
 
     if (sampler->next_block_id == (uint32_t*) 0) {
       __FAILURE_HANDLE(device_malloc(&sampler->next_block_id, sizeof(uint32_t)));
+    }
+
+    if (sampler->converged_pixels == (uint32_t*) 0) {
+      __FAILURE_HANDLE(device_malloc(&sampler->converged_pixels, sizeof(uint32_t)));
+    }
+
+    if (sampler->converged_pixels_staging == (uint32_t*) 0) {
+      __FAILURE_HANDLE(device_malloc_staging(&sampler->converged_pixels_staging, sizeof(uint32_t), DEVICE_MEMORY_STAGING_FLAG_NONE));
     }
 
     if (sampler->chunk_total_tasks == (uint32_t*) 0) {
@@ -725,15 +741,21 @@ LuminaryResult device_adaptive_sampler_reset_error_threshold(DeviceAdaptiveSampl
   __CHECK_NULL_ARGUMENT(sampler);
 
   if (sampler->block_sample_counts && sampler->allocated_block_sample_counts_count > 0) {
-    CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR(sampler->block_sample_counts), 0, sampler->allocated_block_sample_counts_count, stream));
+    CUDA_FAILURE_HANDLE(
+      cuMemsetD32Async(DEVICE_CUPTR(sampler->block_sample_counts), 0, sampler->allocated_block_sample_counts_count, stream));
   }
 
   if (sampler->slot_block_ids && sampler->allocated_chunk_blocks_count > 0) {
-    CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR(sampler->slot_block_ids), 0xFFFFFFFFu, sampler->allocated_chunk_blocks_count, stream));
+    CUDA_FAILURE_HANDLE(
+      cuMemsetD32Async(DEVICE_CUPTR(sampler->slot_block_ids), 0xFFFFFFFFu, sampler->allocated_chunk_blocks_count, stream));
   }
 
   if (sampler->next_block_id) {
     CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR(sampler->next_block_id), 0, 1, stream));
+  }
+
+  if (sampler->converged_pixels) {
+    CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR(sampler->converged_pixels), 0, 1, stream));
   }
 
   return LUMINARY_SUCCESS;
@@ -741,14 +763,16 @@ LuminaryResult device_adaptive_sampler_reset_error_threshold(DeviceAdaptiveSampl
 
 LuminaryResult device_adaptive_sampler_prepare_error_threshold_chunk(
   DeviceAdaptiveSampler* sampler, Device* device, uint32_t initial_samples, float error_threshold, CUstream stream, uint32_t* total_tasks,
-  bool* buffers_have_changed) {
+  uint32_t* converged_pixels, bool* buffers_have_changed) {
   __CHECK_NULL_ARGUMENT(sampler);
   __CHECK_NULL_ARGUMENT(device);
   __CHECK_NULL_ARGUMENT(total_tasks);
+  __CHECK_NULL_ARGUMENT(converged_pixels);
   __CHECK_NULL_ARGUMENT(buffers_have_changed);
 
   *buffers_have_changed = false;
   *total_tasks          = 0;
+  *converged_pixels     = 0;
 
   const uint32_t total_blocks = sampler->render_width * sampler->render_height;
   const uint32_t slot_count   = sampler->allocated_chunk_blocks_count;
@@ -778,6 +802,7 @@ LuminaryResult device_adaptive_sampler_prepare_error_threshold_chunk(
     args.next_block_id         = DEVICE_PTR(sampler->next_block_id);
     args.dst_block_task_counts = DEVICE_PTR(sampler->stage_prefix_mips[0]);
     args.dst_total_tasks       = DEVICE_PTR(sampler->chunk_total_tasks);
+    args.dst_converged_pixels  = DEVICE_PTR(sampler->converged_pixels);
 
     // Half a warp per active slot
     const uint32_t grid_dim = ((slot_count << (WARP_SIZE_LOG - 1)) + MAX_THREADS_PER_BLOCK - 1) / MAX_THREADS_PER_BLOCK;
@@ -788,8 +813,10 @@ LuminaryResult device_adaptive_sampler_prepare_error_threshold_chunk(
   }
 
   __FAILURE_HANDLE(device_download(sampler->chunk_total_tasks_staging, sampler->chunk_total_tasks, 0, sizeof(uint32_t), stream));
+  __FAILURE_HANDLE(device_download(sampler->converged_pixels_staging, sampler->converged_pixels, 0, sizeof(uint32_t), stream));
   CUDA_FAILURE_HANDLE(cuStreamSynchronize(stream));
 
+  *converged_pixels          = *sampler->converged_pixels_staging;
   const uint32_t chunk_tasks = *sampler->chunk_total_tasks_staging;
   if (chunk_tasks == 0)
     return LUMINARY_SUCCESS;

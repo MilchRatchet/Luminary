@@ -444,6 +444,19 @@ LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const Kerne
 
       // Block converged (or hit max samples) -> vacate slot so we can pull the next block immediately.
       if (q == 0) {
+        const uint32_t block_size = 1u << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG;
+        const uint32_t block_y    = global_block / args.block_grid_width;
+        const uint32_t block_x    = global_block - block_y * args.block_grid_width;
+        const uint32_t start_x    = block_x << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG;
+        const uint32_t start_y    = block_y << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG;
+        const uint32_t valid_w    = (start_x < device.settings.window_width) ? min(block_size, device.settings.window_width - start_x) : 0u;
+        const uint32_t valid_h =
+          (start_y < device.settings.window_height) ? min(block_size, device.settings.window_height - start_y) : 0u;
+        const uint32_t block_pixels = valid_w * valid_h;
+        if (block_pixels > 0) {
+          atomicAdd(args.dst_converged_pixels, block_pixels);
+        }
+
         global_block = UINT32_MAX;
       }
     }

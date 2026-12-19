@@ -708,6 +708,31 @@ LuminaryResult luminary_host_get_current_sample_time(Host* host, double* time) {
   return LUMINARY_SUCCESS;
 }
 
+LuminaryResult luminary_host_get_render_stats(Host* host, LuminaryRenderStats* stats) {
+  LUMINARY_HOST_API_ENTRY
+
+  __CHECK_NULL_ARGUMENT(host);
+  __CHECK_NULL_ARGUMENT(stats);
+
+  memset(stats, 0, sizeof(LuminaryRenderStats));
+
+  __FAILURE_HANDLE(sample_time_get_time(host->device_manager->sample_time, &stats->current_sample_time));
+
+  DeviceManager* dm = host->device_manager;
+  if (dm && dm->devices) {
+    uint32_t device_count = 0;
+    __FAILURE_HANDLE(array_get_num_elements(dm->devices, &device_count));
+    if (dm->main_device_index < device_count) {
+      Device* main_device = dm->devices[dm->main_device_index];
+      if (main_device && main_device->context && main_device->context->renderer) {
+        __FAILURE_HANDLE(device_renderer_get_final_frame_stats(main_device->context->renderer, &stats->final_frame));
+      }
+    }
+  }
+
+  return LUMINARY_SUCCESS;
+}
+
 LuminaryResult luminary_host_get_num_queue_workers(const LuminaryHost* host, uint32_t* num_queue_workers) {
   LUMINARY_HOST_API_ENTRY
 

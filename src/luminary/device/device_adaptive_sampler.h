@@ -96,6 +96,8 @@ struct DeviceAdaptiveSampler {
   DEVICE uint32_t* chunk_block_sample_counts;
   DEVICE uint32_t* chunk_block_sample_offsets;
   DEVICE uint32_t* next_block_id;
+  DEVICE uint32_t* converged_pixels;
+  STAGING uint32_t* converged_pixels_staging;
   DEVICE uint32_t* chunk_total_tasks;
   STAGING uint32_t* chunk_total_tasks_staging;
 } typedef DeviceAdaptiveSampler;
@@ -111,7 +113,7 @@ DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_ensure_stage(
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_reset_error_threshold(DeviceAdaptiveSampler* sampler, CUstream stream);
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_prepare_error_threshold_chunk(
   DeviceAdaptiveSampler* sampler, Device* device, uint32_t initial_samples, float error_threshold, CUstream stream, uint32_t* total_tasks,
-  bool* buffers_have_changed);
+  uint32_t* converged_pixels, bool* buffers_have_changed);
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_destroy(DeviceAdaptiveSampler** sampler);
 
 LuminaryResult device_sample_allocation_step_next(DeviceSampleAllocation* allocation);

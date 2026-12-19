@@ -126,6 +126,20 @@ LUMINARY_API struct LuminaryPixelQueryResult {
   LuminaryVec3 rel_hit_pos;
 } typedef LuminaryPixelQueryResult;
 
+LUMINARY_API struct LuminaryFinalFrameStats {
+  bool active;
+  uint64_t converged_pixels;
+  uint64_t total_pixels;
+  float progress;
+  double elapsed_time;
+  double estimated_remaining_time;
+} typedef LuminaryFinalFrameStats;
+
+LUMINARY_API struct LuminaryRenderStats {
+  double current_sample_time;
+  LuminaryFinalFrameStats final_frame;
+} typedef LuminaryRenderStats;
+
 LUMINARY_API struct LuminaryImage {
   uint8_t* buffer;
   uint32_t width;

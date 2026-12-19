@@ -294,6 +294,7 @@ struct KernelArgsAdaptiveSamplingComputeErrorThresholdChunk {
   uint32_t* next_block_id;
   uint32_t* dst_block_task_counts;
   uint32_t* dst_total_tasks;
+  uint32_t* dst_converged_pixels;
 } typedef KernelArgsAdaptiveSamplingComputeErrorThresholdChunk;
 
 struct KernelArgsTasksCreateErrorThreshold {

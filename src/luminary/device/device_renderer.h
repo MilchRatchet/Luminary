@@ -66,7 +66,12 @@ enum DeviceRendererStatusFlag {
 
 struct DeviceRendererErrorThresholdState {
   uint32_t total_tasks;
-  bool finished;
+  _Atomic uint32_t converged_pixels;
+  _Atomic uint32_t total_pixels;
+  _Atomic bool active;
+  _Atomic bool finished;
+  _Atomic uint64_t start_timestamp;
+  _Atomic double finish_elapsed_time;
 } typedef DeviceRendererErrorThresholdState;
 
 struct DeviceRenderer {
@@ -114,6 +119,7 @@ LuminaryResult device_renderer_externalize_samples(
 LuminaryResult device_renderer_register_external_samples(
   DeviceRenderer* renderer, uint32_t num_stage_executions[ADAPTIVE_SAMPLER_NUM_STAGES + 1]);
 LuminaryResult device_renderer_get_render_time(DeviceRenderer* renderer, uint32_t event_id, float* time);
+LuminaryResult device_renderer_get_final_frame_stats(DeviceRenderer* renderer, LuminaryFinalFrameStats* stats);
 LuminaryResult device_renderer_get_latest_event_id(DeviceRenderer* renderer, uint32_t* event_id);
 LuminaryResult device_renderer_get_status(DeviceRenderer* renderer, DeviceRendererStatusFlags* status_flags);
 LuminaryResult device_renderer_get_tile_count(DeviceRenderer* renderer, Device* device, uint32_t undersampling_stage, uint32_t* tile_count);
