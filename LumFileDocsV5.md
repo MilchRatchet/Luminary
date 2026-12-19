@@ -155,7 +155,7 @@ Names below omit the leading designator dot. Defaults refer to a newly initializ
 | --- | --- | --- |
 | `enable` | `bool` | `true` |
 | `max_sampling_rate`, `avg_sampling_rate` | `uint` | `256`, `2` |
-| `update_interval` | `uint` | `64` |
+| `update_interval` | `uint` | `128` |
 | `output_mode` | `enum` | `ADAPTIVE_SAMPLING_OUTPUT_MODE`: `BEAUTY` |
 
 ### Camera
@@ -163,22 +163,22 @@ Names below omit the leading designator dot. Defaults refer to a newly initializ
 | Members | Type | Default or meaning |
 | --- | --- | --- |
 | `pos`, `rotation` | `Vec3` | `(0.0, 0.0, 0.0)` each |
-| `aperture_shape` | `enum` | `APERTURE`: `ROUND` |
+| `aperture_shape` | `enum` | `APERTURE`: `BLADED` |
 | `aperture_blade_count` | `uint` | `7` |
 | `exposure` | `float` | `0.0` |
 | `shutter_speed` | `float` | `800.0`; represents the denominator in a shutter time of `1 / shutter_speed` seconds. Nonpositive values fall back to the renderer default. |
 | `tonemap` | `enum` | `TONEMAP`: `AGX` |
 | `use_local_error_minimization` | `bool` | `false` |
 | `glow_mode` | `enum` | `GLOW_MODE`: `MONOCHROMATIC` |
-| `glow_strength` | `float` | `0.01` |
-| `glow_color` | `RGBF` | `(1.0, 1.0, 1.0)` |
-| `dithering`, `purkinje` | `bool` | `true` each |
+| `glow_strength` | `float` | `0.05` |
+| `glow_color` | `RGBF` | `(1.0, 0.3, 0.05)` |
+| `dithering`, `purkinje` | `bool` | `true`, `false` |
 | `purkinje_strength` | `float` | `1.0`; mix of the low-light color shift. `0.0` disables the effect, `1.0` applies the full shift for the pixel's luminance. |
 | `purkinje_range_stops` | `float` | `0.0`; shifts the luminance falloff by `-4.0` to `+4.0` stops. Positive values extend the shift into brighter tones; negative values restrict it to darker shadows. |
 | `purkinje_rod_lm_coupling` | `float` | `0.2`; model coefficient for rod coupling to the long- and medium-wavelength cones. |
 | `purkinje_rod_s_coupling` | `float` | `0.29`; model coefficient for rod coupling to the short-wavelength cones. |
 | `tonemap_params` | `TonemapParams` | See below |
-| `lens_template` | `enum` | `LENS_TEMPLATE`: `THIN_LENS` |
+| `lens_template` | `enum` | `LENS_TEMPLATE`: `PHYSICAL_G` |
 | `thin_lens`, `lens`, `sensor` | `CameraThinLens`, `CameraLens`, `CameraSensor` | See below |
 | `agx_custom_slope`, `agx_custom_power`, `agx_custom_saturation` | `float` | Legacy, parse-only; `1.0` each |
 | `use_color_correction` | `bool` | Legacy, parse-only; `false` |
@@ -204,7 +204,7 @@ Legacy camera members can be assigned in scene text, but are not transferred to 
 
 | Members | Type | Default or meaning |
 | --- | --- | --- |
-| `f_stop`, `sensor_distance`, `object_distance`, `scale` | `float` | `2.8`, `0.0` mm, `1.0` m, `1.0` |
+| `f_stop`, `sensor_distance`, `object_distance`, `scale` | `float` | `2.0`, `40.0` mm, `10.0` m, `1.0` |
 | `use_auto_focus` | `bool` | `true` |
 | `allow_reflections`, `use_spectral_rendering`, `enable_diffraction` | `bool` | `false` each |
 
@@ -212,7 +212,7 @@ Legacy camera members can be assigned in scene text, but are not transferred to 
 
 | Members | Type | Default or meaning |
 | --- | --- | --- |
-| `diagonal_size`, `aspect_ratio`, `iso` | `float` | `43.0` mm, `1.0`, `100.0` |
+| `diagonal_size`, `aspect_ratio`, `iso` | `float` | `43.3` mm, 16:9 (approximately `1.7777778`), `800.0` |
 | `use_aspect_ratio_from_resolution` | `bool` | `true` |
 | `film_grain_strength`, `film_grain_size`, `film_grain_amplitude` | `float` | `0.0`, `10.0` micrometers, `1.0` |
 | `response_model` | `enum` | `SENSOR_RESPONSE`: `IDEAL` |
@@ -259,7 +259,7 @@ Legacy camera members can be assigned in scene text, but are not transferred to 
 | `active` | `bool` | `false` |
 | `low`, `mid`, `top` | `CloudLayer` | See below |
 | `offset_x`, `offset_z`, `density`, `droplet_diameter` | `float` | `0.0`, `0.0`, `1.0`, `25.0` |
-| `seed`, `steps`, `shadow_steps`, `octaves` | `uint` | `0`, `96`, `8`, `9` |
+| `seed`, `steps`, `shadow_steps`, `octaves` | `uint` | `1`, `128`, `8`, `9` |
 | `noise_shape_scale`, `noise_detail_scale`, `noise_weather_scale`, `mipmap_bias` | `float` | `1.0`, `1.0`, `1.0`, `0.0` |
 
 ### CloudLayer

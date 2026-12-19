@@ -605,7 +605,7 @@ LuminaryResult lum_builtin_settings_init(LumBuiltinSettings* settings, uint32_t 
     .enable            = true,
     .max_sampling_rate = 256,
     .avg_sampling_rate = 2,
-    .update_interval   = 64,
+    .update_interval   = 128,
     .output_mode       = LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_BEAUTY,
   };
 
@@ -635,9 +635,9 @@ static LuminaryResult _lum_builtin_camera_lens_init(LumBuiltinCameraLens* camera
   if (version < 1)
     return LUMINARY_SUCCESS;
 
-  camera->f_stop                 = 2.8f;
-  camera->sensor_distance        = 0.0f;
-  camera->object_distance        = 1.0f;
+  camera->f_stop                 = 2.0f;
+  camera->sensor_distance        = 40.0f;
+  camera->object_distance        = 10.0f;
   camera->scale                  = 1.0f;
   camera->use_auto_focus         = true;
   camera->allow_reflections      = false;
@@ -656,10 +656,10 @@ static LuminaryResult _lum_builtin_camera_sensor_init(
   if (version < 1)
     return LUMINARY_SUCCESS;
 
-  camera->diagonal_size                    = 43.0f;
-  camera->aspect_ratio                     = 1.0f;
+  camera->diagonal_size                    = 43.3f;
+  camera->aspect_ratio                     = 16.0f / 9.0f;
   camera->use_aspect_ratio_from_resolution = true;
-  camera->iso                              = 100.0f;
+  camera->iso                              = 800.0f;
   camera->film_grain_strength              = 0.0f;
   camera->film_grain_size                  = 10.0f;
   camera->film_grain_amplitude             = 1.0f;
@@ -687,20 +687,20 @@ LuminaryResult lum_builtin_camera_init(LumBuiltinCamera* camera, uint32_t versio
   camera->rotation.x                   = 0.0f;
   camera->rotation.y                   = 0.0f;
   camera->rotation.z                   = 0.0f;
-  camera->aperture_shape               = LUMINARY_APERTURE_ROUND;
+  camera->aperture_shape               = LUMINARY_APERTURE_BLADED;
   camera->aperture_blade_count         = 7;
   camera->exposure                     = 0.0f;
   camera->shutter_speed                = defaults.shutter_speed;
   camera->glow_mode                    = LUMINARY_GLOW_MODE_MONOCHROMATIC;
-  camera->glow_strength                = 0.01f;
-  camera->glow_color                   = (LuminaryRGBF) {1.0f, 1.0f, 1.0f};
+  camera->glow_strength                = 0.05f;
+  camera->glow_color                   = (LuminaryRGBF) {1.0f, 0.3f, 0.05f};
   camera->dithering                    = 1;
   camera->tonemap                      = LUMINARY_TONEMAP_AGX;
   camera->use_local_error_minimization = false;
   camera->agx_custom_slope             = 1.0f;
   camera->agx_custom_power             = 1.0f;
   camera->agx_custom_saturation        = 1.0f;
-  camera->purkinje                     = 1;
+  camera->purkinje                     = false;
   camera->purkinje_rod_lm_coupling     = 0.2f;
   camera->purkinje_rod_s_coupling      = 0.29f;
   camera->purkinje_strength            = 1.0f;
@@ -716,10 +716,7 @@ LuminaryResult lum_builtin_camera_init(LumBuiltinCamera* camera, uint32_t versio
   camera->saturation                   = 0.0f;
   camera->dynamic_range                = 100.0f;
   camera->tonemap_params               = defaults.tonemap_params;
-  camera->lens_template                = LUMINARY_LENS_TEMPLATE_PHYSICAL_B;
-  camera->white_balance_red_cyan       = 0.0f;
-  camera->white_balance_blue_yellow    = 0.0f;
-  camera->lens_template                = LUMINARY_LENS_TEMPLATE_THIN_LENS;
+  camera->lens_template                = LUMINARY_LENS_TEMPLATE_PHYSICAL_G;
 
   __FAILURE_HANDLE(_lum_builtin_camera_thin_lens_init(&camera->thin_lens, version));
   __FAILURE_HANDLE(_lum_builtin_camera_lens_init(&camera->lens, version));
@@ -803,9 +800,9 @@ LuminaryResult lum_builtin_cloud_init(LumBuiltinCloud* cloud, uint32_t version) 
     return LUMINARY_SUCCESS;
 
   cloud->active              = false;
-  cloud->steps               = 96;
+  cloud->steps               = 128;
   cloud->shadow_steps        = 8;
-  cloud->seed                = 0;
+  cloud->seed                = 1;
   cloud->offset_x            = 0.0f;
   cloud->offset_z            = 0.0f;
   cloud->noise_shape_scale   = 1.0f;
