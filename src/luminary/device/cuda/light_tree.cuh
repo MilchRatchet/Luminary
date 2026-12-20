@@ -146,11 +146,11 @@ LUMINARY_FUNCTION float light_tree_importance<MATERIAL_GEOMETRY>(
 
   // Diffuse cosine lobe + microfacet specular cone lobe (weights pre-baked into ctx)
   const float NdotL     = __saturatef(dot_product(PO, ctx.normal) * rsqrt_dist);
-  const float spec_cone = __saturatef(fmaf(dot_product(PO, ctx.spec_dir_scaled), rsqrt_dist, ctx.spec_offset));
-  const float bsdf      = fmaf(spec_cone, spec_cone, NdotL);
+  const float spec_cone = __saturatef(dot_product(PO, ctx.spec_dir_scaled) * rsqrt_dist + ctx.spec_offset);
+  const float bsdf      = spec_cone * spec_cone + NdotL;
 
   // Common-denominator variance blend: inv_dist_sq * ((1 - t) * bsdf + t) == inv_dist_sq^2 * (bsdf * dist_sq + variance)
-  return (power_inv_dist_sq * inv_dist_sq) * fmaf(bsdf, dist_sq, variance);
+  return (power_inv_dist_sq * inv_dist_sq) * (bsdf * dist_sq + variance);
 }
 
 template <>
@@ -273,9 +273,8 @@ LUMINARY_FUNCTION LightTreeWork light_tree_traverse_prepass(const LightTreeConte
 
   const vec3 rel_base = sub_vector(base, position);
 
-  uint32_t selected[LIGHT_TREE_NUM_OUTPUTS] = {};
-
-  float sum = 0.0f;
+  static_assert(LIGHT_TREE_ROOT_MAX_CHILD_COUNT <= 256, "selected_packed stores 8-bit child IDs.");
+  uint32_t selected_packed[(LIGHT_TREE_NUM_OUTPUTS + 3) / 4] = {};
 
   LUMINARY_ASSUME(header.num_sections <= LIGHT_TREE_ROOT_MAX_NUM_SECTIONS);
 
@@ -297,17 +296,16 @@ LUMINARY_FUNCTION LightTreeWork light_tree_traverse_prepass(const LightTreeConte
 
       ris_sample_handle_finalize(ris_sample);
 
-      if constexpr (TYPE == MATERIAL_GEOMETRY)
-        sum += target;
-
       const uint32_t child_id = section_id * LIGHT_TREE_MAX_CHILDREN_PER_SECTION + rel_child_id;
 
 #pragma unroll
       for (uint32_t lane_id = 0; lane_id < LIGHT_TREE_NUM_OUTPUTS; lane_id++) {
         if (ris_lane_add_sample(ris_lane[lane_id], ris_sample)) {
-          selected[lane_id] = child_id;
+          const uint32_t word_idx = lane_id >> 2;
+          const uint32_t shift    = (lane_id & 3) * 8;
+          asm("bfi.b32 %0, %1, %0, %2, 8;" : "+r"(selected_packed[word_idx]) : "r"(child_id), "r"(shift));
 
-          _LIGHT_TREE_DEBUG_SELECT_CHILD_TOKEN(lane_id, selected[lane_id], target);
+          _LIGHT_TREE_DEBUG_SELECT_CHILD_TOKEN(lane_id, child_id, target);
         }
       }
     }
@@ -315,15 +313,16 @@ LUMINARY_FUNCTION LightTreeWork light_tree_traverse_prepass(const LightTreeConte
 
   LightTreeWork work;
   if constexpr (TYPE == MATERIAL_GEOMETRY)
-    work.root_sum = sum * (bfloat_unpack(header.power_normalization) / 0xFFFF);
+    work.root_sum = ris_aggregator.sum_weight * (bfloat_unpack(header.power_normalization) / 0xFFFF);
   else
-    work.root_sum = sum;
+    work.root_sum = 0.0f;
 
 #pragma unroll
   for (uint32_t lane_id = 0; lane_id < LIGHT_TREE_NUM_OUTPUTS; lane_id++) {
-    const bool is_light  = selected[lane_id] < header.num_root_lights;
-    const uint32_t index = (is_light) ? selected[lane_id] : selected[lane_id] - header.num_root_lights;
-    work.data[lane_id]   = _light_tree_continuation_pack(index, ris_lane_get_sampling_prob(ris_lane[lane_id], ris_aggregator), is_light);
+    const uint32_t selected_id = (selected_packed[lane_id >> 2] >> ((lane_id & 3) * 8)) & 0xFFu;
+    const bool is_light        = selected_id < header.num_root_lights;
+    const uint32_t index       = (is_light) ? selected_id : selected_id - header.num_root_lights;
+    work.data[lane_id] = _light_tree_continuation_pack(index, ris_lane_get_sampling_prob(ris_lane[lane_id], ris_aggregator), is_light);
 
     _LIGHT_TREE_DEBUG_STORE_CONTINUATION_TOKEN(lane_id, work.data[lane_id]);
   }

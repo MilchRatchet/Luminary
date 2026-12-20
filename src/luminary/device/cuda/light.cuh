@@ -51,6 +51,27 @@ LUMINARY_FUNCTION void light_evaluate_candidate(
   const MaterialContext<TYPE> ctx, const PathID& path_id, TriangleLight& light, const uint32_t light_id, const uint3 light_uv_packed,
   const float tree_sampling_weight, const uint32_t output_id, const float tree_root_sum, RISReservoir& reservoir,
   LightSampleResult<TYPE>& result) {
+  const vec3 d0 = sub_vector(light.vertex, ctx.position);
+  if (light.bidirectional == false && dot_product(cross_product(light.edge1, light.edge2), d0) >= 0.0f)
+    return;
+
+  if constexpr (TYPE == MATERIAL_GEOMETRY) {
+    if (MATERIAL_IS_SUBSTRATE_TRANSLUCENT(ctx.params.flags) == false) {
+      const vec3 face_normal = normal_unpack(ctx.face_normal);
+      const float fn0        = dot_product(face_normal, d0);
+      const float fn1        = fn0 + dot_product(face_normal, light.edge1);
+      const float fn2        = fn0 + dot_product(face_normal, light.edge2);
+      if (fmaxf(fn0, fmaxf(fn1, fn2)) <= 0.0f)
+        return;
+
+      const float sn0 = dot_product(ctx.normal, d0);
+      const float sn1 = sn0 + dot_product(ctx.normal, light.edge1);
+      const float sn2 = sn0 + dot_product(ctx.normal, light.edge2);
+      if (fmaxf(sn0, fmaxf(sn1, sn2)) <= 0.0f)
+        return;
+    }
+  }
+
   const float2 ray_random = random_2D(MaterialContext<TYPE>::RANDOM_DL_GEO::RAY + output_id, path_id);
 
   vec3 ray;
@@ -73,6 +94,9 @@ LUMINARY_FUNCTION void light_evaluate_candidate(
   // incorrectly flagged as a reflection here or vice versa.
   bool is_refraction;
   const RGBF bsdf_weight = bsdf_evaluate(ctx, ray, BSDF_SAMPLING_GENERAL, is_refraction, 1.0f);
+
+  if (color_any(bsdf_weight) == false || color_any(light_color) == false)
+    return;
 
   const float mis_weight = mis_compute_weight_dl(ctx, ray, light, light_color, dist, solid_angle, tree_root_sum);
   light_color            = scale_color(mul_color(light_color, bsdf_weight), mis_weight);

@@ -61,13 +61,13 @@ LUMINARY_FUNCTION bool ris_reservoir_add_sample(RISReservoir& reservoir, const f
   reservoir.sum_weight        = prev_sum_weight + weight;
 
   const float scaled_random  = reservoir.random * reservoir.sum_weight;
-  const bool sample_accepted = (scaled_random < weight);
+  const bool sample_accepted = (scaled_random <= weight);
 
   reservoir.selected_target = (sample_accepted) ? target : reservoir.selected_target;
   const float random_shift  = (sample_accepted) ? 0.0f : weight;
   const float random_scale  = (sample_accepted) ? weight : prev_sum_weight;
 
-  reservoir.random = random_saturate((scaled_random - random_shift) / random_scale);
+  reservoir.random = __saturatef((scaled_random - random_shift) / random_scale);
 
   return sample_accepted;
 }
@@ -92,6 +92,7 @@ struct RISSampleHandle {
   float resampling_probability;
   float rcp_resampling_probability;
   float rcp_neg_resampling_probability;
+  float neg_bias;
   float target;
 } typedef RISSampleHandle;
 
@@ -127,6 +128,7 @@ LUMINARY_FUNCTION RISSampleHandle ris_aggregator_add_sample(RISAggregator& aggre
 LUMINARY_FUNCTION void ris_sample_handle_finalize(RISSampleHandle& handle) {
   handle.rcp_resampling_probability     = 1.0f / handle.resampling_probability;
   handle.rcp_neg_resampling_probability = 1.0f / fmaxf(1.0f - handle.resampling_probability, eps);
+  handle.neg_bias                       = -handle.resampling_probability * handle.rcp_neg_resampling_probability;
 }
 
 LUMINARY_FUNCTION void ris_lane_reset(RISLane& lane) {
@@ -144,14 +146,13 @@ LUMINARY_FUNCTION RISLane ris_lane_init(const float random) {
 }
 
 LUMINARY_FUNCTION bool ris_lane_add_sample(RISLane& lane, const RISSampleHandle sample) {
-  const float resampling_probability = sample.resampling_probability;
-  const bool sample_accepted         = (lane.random < resampling_probability);
+  const bool sample_accepted = (lane.random <= sample.resampling_probability);
 
   lane.selected_target     = (sample_accepted) ? sample.target : lane.selected_target;
-  const float random_shift = (sample_accepted) ? 0.0f : resampling_probability;
   const float random_scale = (sample_accepted) ? sample.rcp_resampling_probability : sample.rcp_neg_resampling_probability;
+  const float random_bias  = (sample_accepted) ? 0.0f : sample.neg_bias;
 
-  lane.random = random_saturate((lane.random - random_shift) * random_scale);
+  lane.random = __saturatef(lane.random * random_scale + random_bias);
 
   return sample_accepted;
 }
