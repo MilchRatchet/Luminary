@@ -54,18 +54,11 @@
 
 #define LIGHT_TREE_LIGHT_ID_NULL (0xFFFFFFFF)
 #define LIGHT_TREE_ROOT_MAX_CHILD_COUNT 128
-#define LIGHT_TREE_MAX_CHILDREN_PER_SECTION 8
-#define LIGHT_TREE_ROOT_MAX_NUM_SECTIONS (LIGHT_TREE_ROOT_MAX_CHILD_COUNT / LIGHT_TREE_MAX_CHILDREN_PER_SECTION)
 #define LIGHT_TREE_CHILDREN_PER_NODE 8
-#define LIGHT_TREE_NODE_SECTION_REL_SIZE (sizeof(DeviceLightTreeRootSection) / sizeof(DeviceLightTreeRootHeader))
 #define LIGHT_GEO_MAX_SAMPLES 8
 #define LIGHT_GEO_MAX_BRIDGE_LENGTH 16
 #define LIGHT_SUN_CAUSTICS_MAX_SAMPLES 128
 #define LIGHT_NUM_MICROTRIANGLES 64
-
-static_assert(
-  LIGHT_TREE_ROOT_MAX_CHILD_COUNT % LIGHT_TREE_MAX_CHILDREN_PER_SECTION == 0,
-  "Light tree root node max children must be a multiple of max children per root section.");
 
 #define CAMERA_COMMON_SCALE (0.001f)
 #define CAMERA_COMMON_INV_SCALE (1.0f / CAMERA_COMMON_SCALE)
@@ -318,7 +311,7 @@ struct DeviceLightTreeRootHeader {
   uint16_t z;
   uint16_t num_root_lights;
   uint16_t power_normalization;
-  uint16_t num_sections;
+  uint16_t num_children;
   int8_t exp_x;
   int8_t exp_y;
   int8_t exp_z;
@@ -333,12 +326,6 @@ struct DeviceLightTreeRootChildData {
   uint16_t rel_std_dev;
 } typedef DeviceLightTreeRootChildData;
 LUM_STATIC_SIZE_ASSERT(DeviceLightTreeRootChildData, 0x08);
-
-struct DeviceLightTreeRootSection {
-  DeviceLightTreeRootChildData children[LIGHT_TREE_MAX_CHILDREN_PER_SECTION];
-  uint16_t rel_power[LIGHT_TREE_MAX_CHILDREN_PER_SECTION];
-} typedef DeviceLightTreeRootSection;
-LUM_STATIC_SIZE_ASSERT(DeviceLightTreeRootSection, 0x50);
 
 #define MAX_NUM_INDIRECT_BUCKETS 3
 
@@ -522,6 +509,8 @@ struct DevicePointers {
   const uint32_t* LUM_RESTRICT instance_mesh_ids;
   // DeviceLightTree
   const DeviceLightTreeRootHeader* LUM_RESTRICT light_tree_root;
+  const DeviceLightTreeRootChildData* LUM_RESTRICT light_tree_root_children;
+  const uint16_t* LUM_RESTRICT light_tree_root_powers;
   const DeviceLightTreeNode* LUM_RESTRICT light_tree_nodes;
   const TriangleHandle* LUM_RESTRICT light_tree_tri_handle_map;
   // DeviceParticlesHandle

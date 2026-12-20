@@ -89,6 +89,8 @@ struct LightTreeWork {
   LOCAL LightTreeNode* nodes;
   uint32_t nodes_count;
   LOCAL ARRAY DeviceLightTreeRootHeader* root_output;
+  LOCAL ARRAY DeviceLightTreeRootChildData* root_children_output;
+  LOCAL ARRAY uint16_t* root_powers_output;
   LOCAL ARRAY DeviceLightTreeNode* nodes_output;
 } typedef LightTreeWork;
 
@@ -616,6 +618,8 @@ static LuminaryResult _light_tree_build_traversal_structure(LightTreeWork* work)
 struct LightTreeCollapseWork {
   LOCAL ARRAY uint32_t* binary_node_indices;
   LOCAL ARRAY DeviceLightTreeRootHeader* root;
+  LOCAL ARRAY DeviceLightTreeRootChildData* root_children;
+  LOCAL ARRAY uint16_t* root_powers;
   LOCAL ARRAY DeviceLightTreeNode* nodes;
   uint32_t num_node_jobs;
   LOCAL uint32_t* new_fragments;
@@ -887,13 +891,13 @@ static LuminaryResult _light_tree_collapse_root(LightTreeCollapseWork* cwork, co
   const float compression_z = 1.0f / exp2f(header.exp_z);
   const float compression_v = 1.0f / exp2f(header.exp_std_dev);
 
-  header.num_sections        = (child_count + LIGHT_TREE_MAX_CHILDREN_PER_SECTION - 1) / LIGHT_TREE_MAX_CHILDREN_PER_SECTION;
+  header.num_children        = child_count;
   header.num_root_lights     = num_lights;
   header.power_normalization = device_pack_float(max_power, DEVICE_PACK_FLOAT_ROUNDING_MODE_CEIL);
 
 #ifdef LIGHT_TREE_DEBUG_OUTPUT
   info_message("======= ROOT =======");
-  info_message("Sections: %u", header.num_sections);
+  info_message("Children: %u", header.num_children);
   info_message("Lights: %u", header.num_root_lights);
   info_message("Min: (%f, %f, %f)", min_mean.x, min_mean.y, min_mean.z);
   info_message("Max: (%f, %f, %f)", max_mean.x, max_mean.y, max_mean.z);
@@ -904,88 +908,79 @@ static LuminaryResult _light_tree_collapse_root(LightTreeCollapseWork* cwork, co
 
   __FAILURE_HANDLE(array_push(&cwork->root, &header));
 
-  for (uint32_t section_id = 0; section_id < header.num_sections; section_id++) {
-    DeviceLightTreeRootSection section;
-    memset(&section, 0, sizeof(DeviceLightTreeRootSection));
+  for (uint32_t child_id = 0; child_id < child_count; child_id++) {
+    const LightTreeChildNode child_node = children[child_id];
 
-    const uint32_t child_id_start = section_id * LIGHT_TREE_MAX_CHILDREN_PER_SECTION;
-    const uint32_t child_id_end   = min(child_count, (section_id + 1) * LIGHT_TREE_MAX_CHILDREN_PER_SECTION);
+    uint64_t child_rel_mean_x  = (uint64_t) floorf((child_node.mean.x - min_mean.x) * compression_x + 0.5f);
+    uint64_t child_rel_mean_y  = (uint64_t) floorf((child_node.mean.y - min_mean.y) * compression_y + 0.5f);
+    uint64_t child_rel_mean_z  = (uint64_t) floorf((child_node.mean.z - min_mean.z) * compression_z + 0.5f);
+    uint64_t child_rel_std_dev = (uint64_t) (sqrtf(child_node.variance) * compression_v + 0.5f);
+    uint64_t child_rel_power   = (uint64_t) floorf(0xFFFF * child_node.power / max_power + 0.5f);
 
-    for (uint32_t child_id = child_id_start; child_id < child_id_end; child_id++) {
-      const LightTreeChildNode child_node = children[child_id];
+    __DEBUG_ASSERT((child_rel_mean_x & 0xFFFF) == child_rel_mean_x);
+    __DEBUG_ASSERT((child_rel_mean_y & 0xFFFF) == child_rel_mean_y);
+    __DEBUG_ASSERT((child_rel_mean_z & 0xFFFF) == child_rel_mean_z);
+    __DEBUG_ASSERT((child_rel_std_dev & 0xFFFF) == child_rel_std_dev);
+    __DEBUG_ASSERT((child_rel_power & 0xFFFF) == child_rel_power);
 
-      uint64_t child_rel_mean_x  = (uint64_t) floorf((child_node.mean.x - min_mean.x) * compression_x + 0.5f);
-      uint64_t child_rel_mean_y  = (uint64_t) floorf((child_node.mean.y - min_mean.y) * compression_y + 0.5f);
-      uint64_t child_rel_mean_z  = (uint64_t) floorf((child_node.mean.z - min_mean.z) * compression_z + 0.5f);
-      uint64_t child_rel_std_dev = (uint64_t) (sqrtf(child_node.variance) * compression_v + 0.5f);
-      uint64_t child_rel_power   = (uint64_t) floorf(0xFFFF * child_node.power / max_power + 0.5f);
-
-      __DEBUG_ASSERT((child_rel_mean_x & 0xFFFF) == child_rel_mean_x);
-      __DEBUG_ASSERT((child_rel_mean_y & 0xFFFF) == child_rel_mean_y);
-      __DEBUG_ASSERT((child_rel_mean_z & 0xFFFF) == child_rel_mean_z);
-      __DEBUG_ASSERT((child_rel_std_dev & 0xFFFF) == child_rel_std_dev);
-      __DEBUG_ASSERT((child_rel_power & 0xFFFF) == child_rel_power);
-
-      // Power may not be zero as zero implies NULL node and a node with 0 power cannot be sampled.
-      child_rel_std_dev = max(child_rel_std_dev, 1);
-      child_rel_power   = max(child_rel_power, 1);
+    // Power may not be zero as zero implies NULL node and a node with 0 power cannot be sampled.
+    child_rel_std_dev = max(child_rel_std_dev, 1);
+    child_rel_power   = max(child_rel_power, 1);
 
 #ifdef LIGHT_TREE_DEBUG_OUTPUT
+    info_message(
+      "[%u] %llX %llX %llX %llX %llX %s", child_id, child_rel_mean_x, child_rel_mean_y, child_rel_mean_z, child_rel_power,
+      child_rel_std_dev, child_node.is_leaf ? "LEAF" : "");
+
+    {
+      // Check error of compressed mean
+
+      const float decompression_x = exp2f(header.exp_x);
+      const float decompression_y = exp2f(header.exp_y);
+      const float decompression_z = exp2f(header.exp_z);
+
+      const float decompressed_mean_x = child_rel_mean_x * decompression_x + min_mean.x;
+      const float decompressed_mean_y = child_rel_mean_y * decompression_y + min_mean.y;
+      const float decompressed_mean_z = child_rel_mean_z * decompression_z + min_mean.z;
+
+      const float diff_x = decompressed_mean_x - child_node.mean.x;
+      const float diff_y = decompressed_mean_y - child_node.mean.y;
+      const float diff_z = decompressed_mean_z - child_node.mean.z;
+
+      const float error = sqrtf(diff_x * diff_x + diff_y * diff_y + diff_z * diff_z);
+
       info_message(
-        "[%u] %llX %llX %llX %llX %llX %s", child_id, child_rel_mean_x, child_rel_mean_y, child_rel_mean_z, child_rel_power,
-        child_rel_std_dev, child_node.is_leaf ? "LEAF" : "");
+        "    (%f, %f, %f) => (%f, %f, %f) [Err: %f]", child_node.mean.x, child_node.mean.y, child_node.mean.z, decompressed_mean_x,
+        decompressed_mean_y, decompressed_mean_z, error);
+    }
 
-      {
-        // Check error of compressed mean
+    {
+      // Check error of standard deviation
+      const float decompression_v      = exp2f(header.exp_std_dev);
+      const float decompressed_std_dev = child_rel_std_dev * decompression_v;
 
-        const float decompression_x = exp2f(header.exp_x);
-        const float decompression_y = exp2f(header.exp_y);
-        const float decompression_z = exp2f(header.exp_z);
+      info_message(
+        "    %f => %f [Err: %f]", sqrtf(child_node.variance), decompressed_std_dev, sqrtf(child_node.variance) - decompressed_std_dev);
+    }
 
-        const float decompressed_mean_x = child_rel_mean_x * decompression_x + min_mean.x;
-        const float decompressed_mean_y = child_rel_mean_y * decompression_y + min_mean.y;
-        const float decompressed_mean_z = child_rel_mean_z * decompression_z + min_mean.z;
+    {
+      // Check error of power
+      const float decompressed_power = child_rel_power * (1.0f / 0xFFFF) * max_power;
 
-        const float diff_x = decompressed_mean_x - child_node.mean.x;
-        const float diff_y = decompressed_mean_y - child_node.mean.y;
-        const float diff_z = decompressed_mean_z - child_node.mean.z;
-
-        const float error = sqrtf(diff_x * diff_x + diff_y * diff_y + diff_z * diff_z);
-
-        info_message(
-          "    (%f, %f, %f) => (%f, %f, %f) [Err: %f]", child_node.mean.x, child_node.mean.y, child_node.mean.z, decompressed_mean_x,
-          decompressed_mean_y, decompressed_mean_z, error);
-      }
-
-      {
-        // Check error of standard deviation
-        const float decompression_v      = exp2f(header.exp_std_dev);
-        const float decompressed_std_dev = child_rel_std_dev * decompression_v;
-
-        info_message(
-          "    %f => %f [Err: %f]", sqrtf(child_node.variance), decompressed_std_dev, sqrtf(child_node.variance) - decompressed_std_dev);
-      }
-
-      {
-        // Check error of power
-        const float decompressed_power = child_rel_power * (1.0f / 0xFFFF) * max_power;
-
-        info_message("    %f => %f [Err: %f]", child_node.power, decompressed_power, child_node.power - decompressed_power);
-      }
+      info_message("    %f => %f [Err: %f]", child_node.power, decompressed_power, child_node.power - decompressed_power);
+    }
 #endif /* LIGHT_TREE_DEBUG_OUTPUT */
 
-      const uint32_t section_child_id = child_id - section_id * LIGHT_TREE_MAX_CHILDREN_PER_SECTION;
+    DeviceLightTreeRootChildData child_data;
+    child_data.rel_mean_x  = child_rel_mean_x;
+    child_data.rel_mean_y  = child_rel_mean_y;
+    child_data.rel_mean_z  = child_rel_mean_z;
+    child_data.rel_std_dev = child_rel_std_dev;
 
-      section.children[section_child_id].rel_mean_x  = child_rel_mean_x;
-      section.children[section_child_id].rel_mean_y  = child_rel_mean_y;
-      section.children[section_child_id].rel_mean_z  = child_rel_mean_z;
-      section.children[section_child_id].rel_std_dev = child_rel_std_dev;
-      section.rel_power[section_child_id]            = child_rel_power;
-    }
+    const uint16_t rel_power = child_rel_power;
 
-    for (uint32_t section_part = 0; section_part < LIGHT_TREE_NODE_SECTION_REL_SIZE; section_part++) {
-      __FAILURE_HANDLE(array_push(&cwork->root, ((DeviceLightTreeRootHeader*) &section) + section_part));
-    }
+    __FAILURE_HANDLE(array_push(&cwork->root_children, &child_data));
+    __FAILURE_HANDLE(array_push(&cwork->root_powers, &rel_power));
   }
 
   // Prepare the next nodes to be constructed from the respective binary nodes.
@@ -1131,6 +1126,8 @@ static LuminaryResult _light_tree_collapse(LightTreeWork* work) {
 
   if (work->nodes_count == 0) {
     __FAILURE_HANDLE(array_create_local(&work->root_output, sizeof(DeviceLightTreeRootHeader), 0));
+    __FAILURE_HANDLE(array_create_local(&work->root_children_output, sizeof(DeviceLightTreeRootChildData), 0));
+    __FAILURE_HANDLE(array_create_local(&work->root_powers_output, sizeof(uint16_t), 0));
     __FAILURE_HANDLE(array_create_local(&work->nodes_output, sizeof(DeviceLightTreeNode), 0));
 
     return LUMINARY_SUCCESS;
@@ -1147,8 +1144,9 @@ static LuminaryResult _light_tree_collapse(LightTreeWork* work) {
   memset(&cwork, 0, sizeof(LightTreeCollapseWork));
 
   __FAILURE_HANDLE(array_create_local(&cwork.binary_node_indices, sizeof(uint32_t), node_count));
-  __FAILURE_HANDLE(array_create_local(
-    &cwork.root, sizeof(DeviceLightTreeRootHeader), 1 + LIGHT_TREE_ROOT_MAX_CHILD_COUNT * LIGHT_TREE_NODE_SECTION_REL_SIZE));
+  __FAILURE_HANDLE(array_create_local(&cwork.root, sizeof(DeviceLightTreeRootHeader), 1));
+  __FAILURE_HANDLE(array_create_local(&cwork.root_children, sizeof(DeviceLightTreeRootChildData), LIGHT_TREE_ROOT_MAX_CHILD_COUNT));
+  __FAILURE_HANDLE(array_create_local(&cwork.root_powers, sizeof(uint16_t), LIGHT_TREE_ROOT_MAX_CHILD_COUNT));
   __FAILURE_HANDLE(array_create_local(&cwork.nodes, sizeof(DeviceLightTreeNode), node_count));
   __FAILURE_HANDLE(host_malloc_local(&cwork.new_fragments, sizeof(uint32_t) * fragments_count));
 
@@ -1182,8 +1180,10 @@ static LuminaryResult _light_tree_collapse(LightTreeWork* work) {
   __FAILURE_HANDLE(host_free_local(&cwork.new_fragments));
   __FAILURE_HANDLE(array_destroy(&cwork.binary_node_indices));
 
-  work->root_output  = cwork.root;
-  work->nodes_output = cwork.nodes;
+  work->root_output          = cwork.root;
+  work->root_children_output = cwork.root_children;
+  work->root_powers_output   = cwork.root_powers;
+  work->nodes_output         = cwork.nodes;
 
   return LUMINARY_SUCCESS;
 }
@@ -1225,6 +1225,22 @@ static LuminaryResult _light_tree_finalize(LightTree* tree, LightTreeWork* work)
 
   memcpy(root_data, work->root_output, sizeof(DeviceLightTreeRootHeader) * num_roots_as_16bytes);
 
+  uint32_t num_root_children;
+  __FAILURE_HANDLE(array_get_num_elements(work->root_children_output, &num_root_children));
+
+  DeviceLightTreeRootChildData* root_children_data;
+  __FAILURE_HANDLE(host_malloc(&root_children_data, sizeof(DeviceLightTreeRootChildData) * num_root_children));
+
+  memcpy(root_children_data, work->root_children_output, sizeof(DeviceLightTreeRootChildData) * num_root_children);
+
+  uint32_t num_root_powers;
+  __FAILURE_HANDLE(array_get_num_elements(work->root_powers_output, &num_root_powers));
+
+  uint16_t* root_powers_data;
+  __FAILURE_HANDLE(host_malloc(&root_powers_data, sizeof(uint16_t) * num_root_powers));
+
+  memcpy(root_powers_data, work->root_powers_output, sizeof(uint16_t) * num_root_powers);
+
   uint32_t num_nodes_as_16bytes;
   __FAILURE_HANDLE(array_get_num_elements(work->nodes_output, &num_nodes_as_16bytes));
 
@@ -1239,6 +1255,12 @@ static LuminaryResult _light_tree_finalize(LightTree* tree, LightTreeWork* work)
 
   tree->root_size = sizeof(DeviceLightTreeRootHeader) * num_roots_as_16bytes;
   tree->root_data = (void*) root_data;
+
+  tree->root_children_size = sizeof(DeviceLightTreeRootChildData) * num_root_children;
+  tree->root_children_data = (void*) root_children_data;
+
+  tree->root_powers_size = sizeof(uint16_t) * num_root_powers;
+  tree->root_powers_data = (void*) root_powers_data;
 
   tree->nodes_size = sizeof(DeviceLightTreeNode) * num_nodes_as_16bytes;
   tree->nodes_data = (void*) nodes_data;
@@ -1266,6 +1288,12 @@ static LuminaryResult _light_tree_clear_work(LightTreeWork* work) {
 
   if (work->root_output)
     __FAILURE_HANDLE(array_destroy(&work->root_output));
+
+  if (work->root_children_output)
+    __FAILURE_HANDLE(array_destroy(&work->root_children_output));
+
+  if (work->root_powers_output)
+    __FAILURE_HANDLE(array_destroy(&work->root_powers_output));
 
   if (work->nodes_output)
     __FAILURE_HANDLE(array_destroy(&work->nodes_output));
@@ -2207,6 +2235,16 @@ static LuminaryResult _light_tree_free_data(LightTree* tree) {
     tree->root_size = 0;
   }
 
+  if (tree->root_children_data) {
+    __FAILURE_HANDLE(host_free(&tree->root_children_data));
+    tree->root_children_size = 0;
+  }
+
+  if (tree->root_powers_data) {
+    __FAILURE_HANDLE(host_free(&tree->root_powers_data));
+    tree->root_powers_size = 0;
+  }
+
   if (tree->nodes_data) {
     __FAILURE_HANDLE(host_free(&tree->nodes_data));
     tree->nodes_size = 0;
@@ -2341,9 +2379,11 @@ LuminaryResult device_light_tree_create(DeviceLightTree** tree) {
   memset(*tree, 0, sizeof(DeviceLightTree));
 
   // Use an invalid value because 0 is a valid value and we need to properly allocate sizes of 0.
-  (*tree)->allocated_root_size   = 0xFFFFFFFF;
-  (*tree)->allocated_nodes_size  = 0xFFFFFFFF;
-  (*tree)->allocated_light_count = 0xFFFFFFFF;
+  (*tree)->allocated_root_size          = 0xFFFFFFFF;
+  (*tree)->allocated_root_children_size = 0xFFFFFFFF;
+  (*tree)->allocated_root_powers_size   = 0xFFFFFFFF;
+  (*tree)->allocated_nodes_size         = 0xFFFFFFFF;
+  (*tree)->allocated_light_count        = 0xFFFFFFFF;
 
   return LUMINARY_SUCCESS;
 }
@@ -2367,6 +2407,24 @@ LuminaryResult device_light_tree_update(DeviceLightTree* tree, Device* device, c
       __FAILURE_HANDLE(device_malloc(&tree->root, shared_tree->root_size));
 
       tree->allocated_root_size = shared_tree->root_size;
+    }
+
+    if (tree->allocated_root_children_size != shared_tree->root_children_size) {
+      if (tree->root_children)
+        __FAILURE_HANDLE(device_free(&tree->root_children));
+
+      __FAILURE_HANDLE(device_malloc(&tree->root_children, shared_tree->root_children_size));
+
+      tree->allocated_root_children_size = shared_tree->root_children_size;
+    }
+
+    if (tree->allocated_root_powers_size != shared_tree->root_powers_size) {
+      if (tree->root_powers)
+        __FAILURE_HANDLE(device_free(&tree->root_powers));
+
+      __FAILURE_HANDLE(device_malloc(&tree->root_powers, shared_tree->root_powers_size));
+
+      tree->allocated_root_powers_size = shared_tree->root_powers_size;
     }
 
     if (tree->allocated_nodes_size != shared_tree->nodes_size) {
@@ -2401,6 +2459,10 @@ LuminaryResult device_light_tree_update(DeviceLightTree* tree, Device* device, c
     __FAILURE_HANDLE(device_staging_manager_register(
       device->staging_manager, shared_tree->root_data, (DEVICE void*) tree->root, 0, tree->allocated_root_size));
     __FAILURE_HANDLE(device_staging_manager_register(
+      device->staging_manager, shared_tree->root_children_data, (DEVICE void*) tree->root_children, 0, tree->allocated_root_children_size));
+    __FAILURE_HANDLE(device_staging_manager_register(
+      device->staging_manager, shared_tree->root_powers_data, (DEVICE void*) tree->root_powers, 0, tree->allocated_root_powers_size));
+    __FAILURE_HANDLE(device_staging_manager_register(
       device->staging_manager, shared_tree->nodes_data, (DEVICE void*) tree->nodes, 0, tree->allocated_nodes_size));
     __FAILURE_HANDLE(device_staging_manager_register(
       device->staging_manager, shared_tree->tri_handle_map_data, (DEVICE void*) tree->tri_handle_map, 0,
@@ -2420,6 +2482,8 @@ LuminaryResult device_light_tree_get_ptrs(DeviceLightTree* tree, DeviceLightTree
   __CHECK_NULL_ARGUMENT(ptrs);
 
   ptrs->root           = DEVICE_CUPTR(tree->root);
+  ptrs->root_children  = DEVICE_CUPTR(tree->root_children);
+  ptrs->root_powers    = DEVICE_CUPTR(tree->root_powers);
   ptrs->nodes          = DEVICE_CUPTR(tree->nodes);
   ptrs->tri_handle_map = DEVICE_CUPTR(tree->tri_handle_map);
   ptrs->bvh            = tree->bvh->traversable;
@@ -2432,6 +2496,12 @@ LuminaryResult device_light_tree_destroy(DeviceLightTree** tree) {
 
   if ((*tree)->root)
     __FAILURE_HANDLE(device_free(&(*tree)->root));
+
+  if ((*tree)->root_children)
+    __FAILURE_HANDLE(device_free(&(*tree)->root_children));
+
+  if ((*tree)->root_powers)
+    __FAILURE_HANDLE(device_free(&(*tree)->root_powers));
 
   if ((*tree)->nodes)
     __FAILURE_HANDLE(device_free(&(*tree)->nodes));

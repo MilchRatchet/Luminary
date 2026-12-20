@@ -913,6 +913,8 @@ LuminaryResult device_update_light_tree_data(Device* device, LightTree* tree) {
     __FAILURE_HANDLE(device_light_tree_get_ptrs(device->light_tree, &ptrs));
 
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.light_tree_root, ptrs.root);
+    DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.light_tree_root_children, ptrs.root_children);
+    DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.light_tree_root_powers, ptrs.root_powers);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.light_tree_nodes, ptrs.nodes);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.light_tree_tri_handle_map, ptrs.tri_handle_map);
     DEVICE_UPDATE_CONSTANT_MEMORY(optix_bvh_light, ptrs.bvh);

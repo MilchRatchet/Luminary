@@ -105,6 +105,10 @@ struct LightTree {
   LightTreeIntegrator integrator;
   void* root_data;
   size_t root_size;
+  void* root_children_data;
+  size_t root_children_size;
+  void* root_powers_data;
+  size_t root_powers_size;
   void* nodes_data;
   size_t nodes_size;
   void* tri_handle_map_data;
@@ -128,6 +132,8 @@ LuminaryResult light_tree_destroy(LightTree** tree);
 
 struct DeviceLightTreePtrs {
   CUdeviceptr root;
+  CUdeviceptr root_children;
+  CUdeviceptr root_powers;
   CUdeviceptr nodes;
   CUdeviceptr tri_handle_map;
   OptixTraversableHandle bvh;
@@ -136,9 +142,13 @@ struct DeviceLightTreePtrs {
 struct DeviceLightTree {
   uint32_t build_id;
   size_t allocated_root_size;
+  size_t allocated_root_children_size;
+  size_t allocated_root_powers_size;
   size_t allocated_nodes_size;
   uint32_t allocated_light_count;
   DEVICE DeviceLightTreeRootHeader* root;
+  DEVICE DeviceLightTreeRootChildData* root_children;
+  DEVICE uint16_t* root_powers;
   DEVICE DeviceLightTreeNode* nodes;
   DEVICE TriangleHandle* tri_handle_map;
   DEVICE LightTreeBVHTriangle* bvh_vertex_buffer;

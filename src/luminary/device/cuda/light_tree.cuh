@@ -191,15 +191,12 @@ LUMINARY_FUNCTION float light_tree_importance<MATERIAL_PARTICLE>(
 
 template <MaterialType TYPE>
 LUMINARY_FUNCTION float light_tree_child_importance(
-  const LightTreeContext<TYPE> ctx, const DeviceLightTreeRootSection* section, const vec3 rel_base, const vec3 exp, const float exp_v,
-  const uint32_t i) {
-  const uint16_t raw_power = __ldg(&section->rel_power[i]);
-  if (raw_power == 0)
-    return 0.0f;
-
-  const DeviceLightTreeRootChildData child = load_generic<DeviceLightTreeRootChildData, uint2>(&section->children[i], 0);
-  const float power                        = (float) raw_power;
-  const float std_dev                      = (float) child.rel_std_dev * exp_v;
+  const LightTreeContext<TYPE> ctx, const uint32_t child_id, const vec3 rel_base, const vec3 exp, const float exp_v) {
+  const uint16_t raw_power = __ldg(&device.ptrs.light_tree_root_powers[child_id]);
+  const DeviceLightTreeRootChildData child =
+    load_generic<DeviceLightTreeRootChildData, uint2>(&device.ptrs.light_tree_root_children[child_id], 0);
+  const float power   = (float) raw_power;
+  const float std_dev = (float) child.rel_std_dev * exp_v;
 
   const vec3 rel_mean = get_vector((float) child.rel_mean_x, (float) child.rel_mean_y, (float) child.rel_mean_z);
   const vec3 mean     = add_vector(mul_vector(rel_mean, exp), rel_base);
@@ -278,39 +275,34 @@ LUMINARY_FUNCTION LightTreeWork light_tree_traverse_prepass(const LightTreeConte
   static_assert(LIGHT_TREE_ROOT_MAX_CHILD_COUNT <= 256, "selected_packed stores 8-bit child IDs.");
   uint32_t selected_packed[(LIGHT_TREE_NUM_OUTPUTS + 3) / 4] = {};
 
-  LUMINARY_ASSUME(header.num_sections <= LIGHT_TREE_ROOT_MAX_NUM_SECTIONS);
+  LUMINARY_ASSUME(header.num_children <= LIGHT_TREE_ROOT_MAX_CHILD_COUNT);
+
+  static_assert(
+    sizeof(device.ptrs.light_tree_root_powers[0]) == 2,
+    "The root sum is normalized based on the rel_power because we don't do it in the importance function.");
 
 #pragma nounroll
-  for (uint32_t section_id = 0; section_id < header.num_sections; section_id++) {
-    const DeviceLightTreeRootSection* section =
-      (const DeviceLightTreeRootSection*) (((const DeviceLightTreeRootHeader*) device.ptrs.light_tree_root) + 1
-                                           + section_id * LIGHT_TREE_NODE_SECTION_REL_SIZE);
+  for (uint32_t child_id = 0; child_id < header.num_children; child_id++) {
+    const float target = light_tree_child_importance<TYPE>(tree_ctx, child_id, rel_base, exp, exp_v);
+    if (target <= 0.0f)
+      continue;
 
-    static_assert(
-      sizeof(section->rel_power[0]) == 2,
-      "The root sum is normalized based on the rel_power because we don't do it in the importance function.");
+    ris_aggregator.sum_weight += target;
 
-#pragma unroll
-    for (uint32_t rel_child_id = 0; rel_child_id < LIGHT_TREE_MAX_CHILDREN_PER_SECTION; rel_child_id++) {
-      const float target         = light_tree_child_importance<TYPE>(tree_ctx, section, rel_base, exp, exp_v, rel_child_id);
-      RISSampleHandle ris_sample = ris_aggregator_add_sample(ris_aggregator, target, 1.0f);
+    RISSampleHandle ris_sample;
+    ris_sample.resampling_probability = target / ris_aggregator.sum_weight;
+    ris_sample.target                 = target;
 
-      if (ris_sample.resampling_probability <= 0.0f)
-        continue;
-
-      ris_sample_handle_finalize(ris_sample);
-
-      const uint32_t child_id = section_id * LIGHT_TREE_MAX_CHILDREN_PER_SECTION + rel_child_id;
+    ris_sample_handle_finalize(ris_sample);
 
 #pragma unroll
-      for (uint32_t lane_id = 0; lane_id < LIGHT_TREE_NUM_OUTPUTS; lane_id++) {
-        if (ris_lane_add_sample(ris_lane[lane_id], ris_sample)) {
-          const uint32_t word_idx = lane_id >> 2;
-          const uint32_t shift    = (lane_id & 3) * 8;
-          asm("bfi.b32 %0, %1, %0, %2, 8;" : "+r"(selected_packed[word_idx]) : "r"(child_id), "r"(shift));
+    for (uint32_t lane_id = 0; lane_id < LIGHT_TREE_NUM_OUTPUTS; lane_id++) {
+      if (ris_lane_add_sample(ris_lane[lane_id], ris_sample)) {
+        const uint32_t word_idx = lane_id >> 2;
+        const uint32_t shift    = (lane_id & 3) * 8;
+        asm("bfi.b32 %0, %1, %0, %2, 8;" : "+r"(selected_packed[word_idx]) : "r"(child_id), "r"(shift));
 
-          _LIGHT_TREE_DEBUG_SELECT_CHILD_TOKEN(lane_id, child_id, target);
-        }
+        _LIGHT_TREE_DEBUG_SELECT_CHILD_TOKEN(lane_id, child_id, target);
       }
     }
   }
