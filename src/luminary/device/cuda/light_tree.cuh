@@ -386,6 +386,13 @@ LUMINARY_FUNCTION LightTreeResult light_tree_traverse_postpass(
     for (uint32_t rel_child_id = 0; rel_child_id < LIGHT_TREE_CHILDREN_PER_NODE; rel_child_id++) {
       const float target = light_tree_child_importance<TYPE>(tree_ctx, node, rel_base, exp, exp_v, rel_child_id);
 
+      if (rel_child_id == 0) {
+        if (ris_reservoir_add_first_sample(reservoir, target, 1.0f)) {
+          selected_child = 0;
+        }
+        continue;
+      }
+
       if (ris_reservoir_add_sample(reservoir, target, 1.0f)) {
         selected_child = rel_child_id;
       }

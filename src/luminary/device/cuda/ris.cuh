@@ -47,6 +47,22 @@ LUMINARY_FUNCTION RISReservoir ris_reservoir_init(const float random) {
   return reservoir;
 }
 
+LUMINARY_FUNCTION bool ris_reservoir_add_first_sample(RISReservoir& reservoir, const float target, const float sampling_weight) {
+  const float weight = target * sampling_weight;
+
+#ifdef RIS_COLLECT_SAMPLE_COUNT
+  reservoir.num_samples++;
+#endif  // RIS_COLLECT_SAMPLE_COUNT
+
+  if (weight <= 0.0f)
+    return false;
+
+  reservoir.sum_weight      = weight;
+  reservoir.selected_target = target;
+
+  return true;
+}
+
 LUMINARY_FUNCTION bool ris_reservoir_add_sample(RISReservoir& reservoir, const float target, const float sampling_weight) {
   const float weight = target * sampling_weight;
 
