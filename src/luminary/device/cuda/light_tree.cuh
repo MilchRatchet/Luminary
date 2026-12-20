@@ -191,15 +191,17 @@ LUMINARY_FUNCTION float light_tree_importance<MATERIAL_PARTICLE>(
 
 template <MaterialType TYPE>
 LUMINARY_FUNCTION float light_tree_child_importance(
-  const LightTreeContext<TYPE> ctx, const DeviceLightTreeRootSection section, const vec3 rel_base, const vec3 exp, const float exp_v,
+  const LightTreeContext<TYPE> ctx, const DeviceLightTreeRootSection* section, const vec3 rel_base, const vec3 exp, const float exp_v,
   const uint32_t i) {
-  if (section.rel_power[i] == 0)
+  const uint16_t raw_power = __ldg(&section->rel_power[i]);
+  if (raw_power == 0)
     return 0.0f;
 
-  const float power   = (float) section.rel_power[i];
-  const float std_dev = section.rel_std_dev[i] * exp_v;
+  const DeviceLightTreeRootChildData child = load_generic<DeviceLightTreeRootChildData, uint2>(&section->children[i], 0);
+  const float power                        = (float) raw_power;
+  const float std_dev                      = (float) child.rel_std_dev * exp_v;
 
-  const vec3 rel_mean = get_vector(section.rel_mean_x[i], section.rel_mean_y[i], section.rel_mean_z[i]);
+  const vec3 rel_mean = get_vector((float) child.rel_mean_x, (float) child.rel_mean_y, (float) child.rel_mean_z);
   const vec3 mean     = add_vector(mul_vector(rel_mean, exp), rel_base);
 
   return light_tree_importance<TYPE>(ctx, power, mean, std_dev);
@@ -280,10 +282,12 @@ LUMINARY_FUNCTION LightTreeWork light_tree_traverse_prepass(const LightTreeConte
 
 #pragma nounroll
   for (uint32_t section_id = 0; section_id < header.num_sections; section_id++) {
-    const DeviceLightTreeRootSection section = load_light_tree_root_section(section_id);
+    const DeviceLightTreeRootSection* section =
+      (const DeviceLightTreeRootSection*) (((const DeviceLightTreeRootHeader*) device.ptrs.light_tree_root) + 1
+                                           + section_id * LIGHT_TREE_NODE_SECTION_REL_SIZE);
 
     static_assert(
-      sizeof(section.rel_power[0]) == 2,
+      sizeof(section->rel_power[0]) == 2,
       "The root sum is normalized based on the rel_power because we don't do it in the importance function.");
 
 #pragma unroll
@@ -312,16 +316,17 @@ LUMINARY_FUNCTION LightTreeWork light_tree_traverse_prepass(const LightTreeConte
   }
 
   LightTreeWork work;
+  const DeviceLightTreeRootHeader end_header = load_light_tree_root();
   if constexpr (TYPE == MATERIAL_GEOMETRY)
-    work.root_sum = ris_aggregator.sum_weight * (bfloat_unpack(header.power_normalization) / 0xFFFF);
+    work.root_sum = ris_aggregator.sum_weight * (bfloat_unpack(end_header.power_normalization) / 0xFFFF);
   else
     work.root_sum = 0.0f;
 
 #pragma unroll
   for (uint32_t lane_id = 0; lane_id < LIGHT_TREE_NUM_OUTPUTS; lane_id++) {
     const uint32_t selected_id = (selected_packed[lane_id >> 2] >> ((lane_id & 3) * 8)) & 0xFFu;
-    const bool is_light        = selected_id < header.num_root_lights;
-    const uint32_t index       = (is_light) ? selected_id : selected_id - header.num_root_lights;
+    const bool is_light        = selected_id < end_header.num_root_lights;
+    const uint32_t index       = (is_light) ? selected_id : selected_id - end_header.num_root_lights;
     work.data[lane_id] = _light_tree_continuation_pack(index, ris_lane_get_sampling_prob(ris_lane[lane_id], ris_aggregator), is_light);
 
     _LIGHT_TREE_DEBUG_STORE_CONTINUATION_TOKEN(lane_id, work.data[lane_id]);
@@ -414,7 +419,8 @@ LUMINARY_FUNCTION LightTreeResult
 }
 
 LUMINARY_FUNCTION TriangleHandle light_tree_get_light(const uint32_t id, DeviceTransform& transform) {
-  const TriangleHandle handle = device.ptrs.light_tree_tri_handle_map[id];
+  const uint2 data      = __ldg((const uint2*) (device.ptrs.light_tree_tri_handle_map + id));
+  TriangleHandle handle = triangle_handle_get(data.x, data.y);
 
   transform = load_transform(handle.instance_id);
 

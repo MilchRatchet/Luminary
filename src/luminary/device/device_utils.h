@@ -326,11 +326,16 @@ struct DeviceLightTreeRootHeader {
 } typedef DeviceLightTreeRootHeader;
 LUM_STATIC_SIZE_ASSERT(DeviceLightTreeRootHeader, 0x10);
 
+struct DeviceLightTreeRootChildData {
+  uint16_t rel_mean_x;
+  uint16_t rel_mean_y;
+  uint16_t rel_mean_z;
+  uint16_t rel_std_dev;
+} typedef DeviceLightTreeRootChildData;
+LUM_STATIC_SIZE_ASSERT(DeviceLightTreeRootChildData, 0x08);
+
 struct DeviceLightTreeRootSection {
-  uint16_t rel_mean_x[LIGHT_TREE_MAX_CHILDREN_PER_SECTION];
-  uint16_t rel_mean_y[LIGHT_TREE_MAX_CHILDREN_PER_SECTION];
-  uint16_t rel_mean_z[LIGHT_TREE_MAX_CHILDREN_PER_SECTION];
-  uint16_t rel_std_dev[LIGHT_TREE_MAX_CHILDREN_PER_SECTION];
+  DeviceLightTreeRootChildData children[LIGHT_TREE_MAX_CHILDREN_PER_SECTION];
   uint16_t rel_power[LIGHT_TREE_MAX_CHILDREN_PER_SECTION];
 } typedef DeviceLightTreeRootSection;
 LUM_STATIC_SIZE_ASSERT(DeviceLightTreeRootSection, 0x50);

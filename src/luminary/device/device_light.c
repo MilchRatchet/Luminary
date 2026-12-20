@@ -976,11 +976,11 @@ static LuminaryResult _light_tree_collapse_root(LightTreeCollapseWork* cwork, co
 
       const uint32_t section_child_id = child_id - section_id * LIGHT_TREE_MAX_CHILDREN_PER_SECTION;
 
-      section.rel_mean_x[section_child_id]  = child_rel_mean_x;
-      section.rel_mean_y[section_child_id]  = child_rel_mean_y;
-      section.rel_mean_z[section_child_id]  = child_rel_mean_z;
-      section.rel_std_dev[section_child_id] = child_rel_std_dev;
-      section.rel_power[section_child_id]   = child_rel_power;
+      section.children[section_child_id].rel_mean_x  = child_rel_mean_x;
+      section.children[section_child_id].rel_mean_y  = child_rel_mean_y;
+      section.children[section_child_id].rel_mean_z  = child_rel_mean_z;
+      section.children[section_child_id].rel_std_dev = child_rel_std_dev;
+      section.rel_power[section_child_id]            = child_rel_power;
     }
 
     for (uint32_t section_part = 0; section_part < LIGHT_TREE_NODE_SECTION_REL_SIZE; section_part++) {
@@ -1380,9 +1380,9 @@ static LuminaryResult _light_tree_debug_output_export_device_node(
         const float variance = section.rel_variance[rel_child_id] * exp_v;
 
         vec3 mean;
-        mean.x = section.rel_mean_x[rel_child_id] * exp.x + base.x;
-        mean.y = section.rel_mean_y[rel_child_id] * exp.y + base.y;
-        mean.z = section.rel_mean_z[rel_child_id] * exp.z + base.z;
+        mean.x = section.children[rel_child_id].rel_mean_x * exp.x + base.x;
+        mean.y = section.children[rel_child_id].rel_mean_y * exp.y + base.y;
+        mean.z = section.children[rel_child_id].rel_mean_z * exp.z + base.z;
 
         vec3 low;
         low.x = mean.x - 2.0f * variance;
