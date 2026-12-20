@@ -164,7 +164,7 @@ LUMINARY_FUNCTION float random_uint16_t_to_float(const uint16_t v) {
 #define RANDOM_MIN (0.0f)
 
 LUMINARY_FUNCTION float random_saturate(const float random) {
-  return fminf(fmaxf(random, RANDOM_MIN), RANDOM_MAX);
+  return fminf(__saturatef(random), RANDOM_MAX);
 }
 
 ////////////////////////////////////////////////////////////////////

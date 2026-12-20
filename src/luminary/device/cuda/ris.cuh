@@ -57,17 +57,17 @@ LUMINARY_FUNCTION bool ris_reservoir_add_sample(RISReservoir& reservoir, const f
   if (weight <= 0.0f)
     return false;
 
-  reservoir.sum_weight += weight;
+  const float prev_sum_weight = reservoir.sum_weight;
+  reservoir.sum_weight        = prev_sum_weight + weight;
 
-  const float resampling_probability = weight / reservoir.sum_weight;
-
-  const bool sample_accepted = (reservoir.random < resampling_probability);
+  const float scaled_random  = reservoir.random * reservoir.sum_weight;
+  const bool sample_accepted = (scaled_random < weight);
 
   reservoir.selected_target = (sample_accepted) ? target : reservoir.selected_target;
-  const float random_shift  = (sample_accepted) ? 0.0f : resampling_probability;
-  const float random_scale  = (sample_accepted) ? resampling_probability : 1.0f - resampling_probability;
+  const float random_shift  = (sample_accepted) ? 0.0f : weight;
+  const float random_scale  = (sample_accepted) ? weight : prev_sum_weight;
 
-  reservoir.random = random_saturate((reservoir.random - random_shift) / random_scale);
+  reservoir.random = random_saturate((scaled_random - random_shift) / random_scale);
 
   return sample_accepted;
 }
