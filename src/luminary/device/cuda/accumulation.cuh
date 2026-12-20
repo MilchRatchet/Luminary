@@ -135,9 +135,14 @@ LUMINARY_FUNCTION void accumulation_generate_result_impl(DeviceOutputPixel* snap
       pixel = snapshot[window_index];
     }
     else {
-      pixel.sample_count =
-        use_error_threshold ? __ldg(device.ptrs.adaptive_sampling_block_sample_counts + adaptive_sampling_get_block_index(x, y))
-                            : adaptive_sampling_get_sample_count(x, y);
+      if (use_error_threshold) {
+        const uint32_t raw_count = __ldg(device.ptrs.adaptive_sampling_block_sample_counts + adaptive_sampling_get_block_index(x, y));
+        pixel.sample_count =
+          ((raw_count & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) != 0) ? (raw_count & ADAPTIVE_SAMPLING_BLOCK_SAMPLE_COUNT_MASK) : 0u;
+      }
+      else {
+        pixel.sample_count = adaptive_sampling_get_sample_count(x, y);
+      }
 
       if (pixel.sample_count > 0) {
         const float normalization = 1.0f / pixel.sample_count;
@@ -203,9 +208,17 @@ LUMINARY_FUNCTION void accumulation_generate_result_impl(DeviceOutputPixel* snap
                 norm_neighbour = 1.0f / neighbour.sample_count;
               }
               else {
-                const uint32_t neighbour_samples =
-                  use_error_threshold ? __ldg(device.ptrs.adaptive_sampling_block_sample_counts + adaptive_sampling_get_block_index(xi, yi))
-                                      : adaptive_sampling_get_sample_count(xi, yi);
+                uint32_t neighbour_samples;
+                if (use_error_threshold) {
+                  const uint32_t raw_neighbour =
+                    __ldg(device.ptrs.adaptive_sampling_block_sample_counts + adaptive_sampling_get_block_index(xi, yi));
+                  neighbour_samples = ((raw_neighbour & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) != 0)
+                                        ? (raw_neighbour & ADAPTIVE_SAMPLING_BLOCK_SAMPLE_COUNT_MASK)
+                                        : 0u;
+                }
+                else {
+                  neighbour_samples = adaptive_sampling_get_sample_count(xi, yi);
+                }
                 if (neighbour_samples == 0)
                   continue;
                 norm_neighbour = 1.0f / neighbour_samples;

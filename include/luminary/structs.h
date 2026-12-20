@@ -132,7 +132,7 @@ LUMINARY_API struct LuminaryFinalFrameStats {
   uint64_t total_pixels;
   float progress;
   double elapsed_time;
-  double estimated_remaining_time;
+  double estimated_total_time;
 } typedef LuminaryFinalFrameStats;
 
 LUMINARY_API struct LuminaryRenderStats {

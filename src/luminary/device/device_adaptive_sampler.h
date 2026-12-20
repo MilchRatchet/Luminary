@@ -62,6 +62,9 @@ struct AdaptiveSampler {
   Mutex* error_threshold_mutex;
   uint32_t error_threshold_hilbert_dim;
   uint32_t error_threshold_next_hilbert_id;
+  uint8_t* error_threshold_block_devices;
+  uint32_t error_threshold_block_devices_count;
+  uint32_t error_threshold_block_devices_version;
   uint32_t error_threshold_converged_pixels[LUMINARY_MAX_NUM_DEVICES];
   bool error_threshold_device_active[LUMINARY_MAX_NUM_DEVICES];
   bool error_threshold_device_finished[LUMINARY_MAX_NUM_DEVICES];
@@ -75,7 +78,7 @@ LuminaryResult adaptive_sampler_allocate_sample(AdaptiveSampler* sampler, Device
 LuminaryResult adaptive_sampler_reset_error_threshold(AdaptiveSampler* sampler);
 LuminaryResult adaptive_sampler_set_error_threshold_device_active(AdaptiveSampler* sampler, uint32_t device_index, bool active);
 LuminaryResult adaptive_sampler_claim_error_threshold_blocks(
-  AdaptiveSampler* sampler, uint32_t* slot_block_ids, uint32_t slot_count, uint32_t* claimed_count);
+  AdaptiveSampler* sampler, uint32_t device_index, uint32_t* slot_block_ids, uint32_t slot_count, uint32_t* claimed_count);
 LuminaryResult adaptive_sampler_update_error_threshold_device_progress(
   AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t* total_converged_pixels);
 LuminaryResult adaptive_sampler_mark_error_threshold_device_finished(
@@ -92,6 +95,7 @@ struct DeviceAdaptiveSamplerDeviceBufferPtrs {
   CUdeviceptr adaptive_sampling_block_task_offsets;
   CUdeviceptr adaptive_sampling_subtile_block_index;
   CUdeviceptr adaptive_sampling_block_sample_counts;
+  CUdeviceptr adaptive_sampling_block_device_ids;
   CUdeviceptr adaptive_sampling_slot_block_ids;
   CUdeviceptr adaptive_sampling_chunk_block_sample_counts;
   CUdeviceptr adaptive_sampling_chunk_block_sample_offsets;
@@ -111,6 +115,10 @@ struct DeviceAdaptiveSampler {
   uint32_t allocated_block_sample_counts_count;
   DEVICE uint32_t* block_sample_counts;
   DEVICE uint32_t* secondary_block_sample_counts;
+  DEVICE uint8_t* block_device_ids;
+  STAGING uint8_t* block_device_ids_staging;
+  uint32_t allocated_block_device_ids_count;
+  uint32_t uploaded_block_device_ids_version;
   uint32_t allocated_chunk_blocks_count;
   DEVICE uint32_t* slot_block_ids;
   STAGING uint32_t* slot_block_ids_staging;
@@ -132,6 +140,8 @@ DEVICE_CTX_FUNC LuminaryResult
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_ensure_stage(
   DeviceAdaptiveSampler* sampler, Device* device, DeviceRenderer* renderer, AdaptiveSampler* shared_sampler, bool* buffers_have_changed);
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_reset_error_threshold(DeviceAdaptiveSampler* sampler, CUstream stream);
+DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_sync_block_devices(
+  DeviceAdaptiveSampler* sampler, AdaptiveSampler* shared_sampler, Device* device, CUstream stream);
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_prepare_error_threshold_chunk(
   DeviceAdaptiveSampler* sampler, AdaptiveSampler* shared_sampler, Device* device, uint32_t initial_samples, float error_threshold,
   CUstream stream, uint32_t* total_tasks, uint32_t* converged_pixels, bool* buffers_have_changed);

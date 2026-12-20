@@ -74,6 +74,7 @@ struct DeviceRendererErrorThresholdState {
   _Atomic bool finished;
   _Atomic uint64_t start_timestamp;
   _Atomic double finish_elapsed_time;
+  _Atomic double estimated_total_time;
 } typedef DeviceRendererErrorThresholdState;
 
 struct DeviceRenderer {

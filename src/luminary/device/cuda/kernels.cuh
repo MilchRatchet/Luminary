@@ -835,6 +835,64 @@ LUMINARY_KERNEL void convert_RGBF_to_ARGB8(const KernelArgsConvertRGBFToARGB8 ar
     const uint32_t y = id / args.width;
     const uint32_t x = id - y * args.width;
 
+    if (device.settings.use_error_threshold != 0 && undersampling_stage == 0) {
+      const uint32_t internal_x =
+        scaled_output ? min((x * device.settings.width) / args.width, device.settings.width - 1) : (x << device.settings.supersampling);
+      const uint32_t internal_y =
+        scaled_output ? min((y * device.settings.height) / args.height, device.settings.height - 1) : (y << device.settings.supersampling);
+      if (
+        (internal_x - device.settings.window_x) < device.settings.window_width
+        && (internal_y - device.settings.window_y) < device.settings.window_height) {
+        const uint32_t block_id  = adaptive_sampling_get_block_index(internal_x, internal_y);
+        const uint32_t raw_count = __ldg(device.ptrs.adaptive_sampling_block_sample_counts + block_id);
+        if ((raw_count & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) == 0) {
+          const uint8_t color_slot = __ldg(device.ptrs.adaptive_sampling_block_device_ids + block_id);
+          ARGB8 converted_pixel;
+          if (color_slot != ADAPTIVE_SAMPLING_BLOCK_DEVICE_INVALID) {
+            converted_pixel = adaptive_sampling_get_device_color(color_slot);
+          }
+          else {
+            converted_pixel.a = 0xFF;
+            converted_pixel.r = 0x00;
+            converted_pixel.g = 0x00;
+            converted_pixel.b = 0x00;
+          }
+          args.dst[x + y * args.width] = converted_pixel;
+          id += blockDim.x * gridDim.x;
+          continue;
+        }
+      }
+    }
+
+    if (device.settings.use_error_threshold != 0 && undersampling_stage == 0) {
+      const uint32_t internal_x =
+        scaled_output ? min((x * device.settings.width) / args.width, device.settings.width - 1) : (x << device.settings.supersampling);
+      const uint32_t internal_y =
+        scaled_output ? min((y * device.settings.height) / args.height, device.settings.height - 1) : (y << device.settings.supersampling);
+      if (
+        (internal_x - device.settings.window_x) < device.settings.window_width
+        && (internal_y - device.settings.window_y) < device.settings.window_height) {
+        const uint32_t block_id  = adaptive_sampling_get_block_index(internal_x, internal_y);
+        const uint32_t raw_count = __ldg(device.ptrs.adaptive_sampling_block_sample_counts + block_id);
+        if ((raw_count & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) == 0) {
+          const uint8_t color_slot     = __ldg(device.ptrs.adaptive_sampling_block_device_ids + block_id);
+          ARGB8 converted_pixel;
+          if (color_slot != ADAPTIVE_SAMPLING_BLOCK_DEVICE_INVALID) {
+            converted_pixel = adaptive_sampling_get_device_color(color_slot);
+          }
+          else {
+            converted_pixel.a = 0xFF;
+            converted_pixel.r = 0x00;
+            converted_pixel.g = 0x00;
+            converted_pixel.b = 0x00;
+          }
+          args.dst[x + y * args.width] = converted_pixel;
+          id += blockDim.x * gridDim.x;
+          continue;
+        }
+      }
+    }
+
     RGBF pixel;
     if (scaled_output) {
       const float sx = x * scale_x;
@@ -982,7 +1040,7 @@ LUMINARY_KERNEL void buffer_merge_error_threshold(const KernelArgsBufferMergeErr
     const uint32_t block_id =
       (rel_x >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + (rel_y >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) * args.block_grid_width;
 
-    if (__ldg(args.src_block_sample_counts + block_id) > 0) {
+    if ((__ldg(args.src_block_sample_counts + block_id) & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) != 0) {
       const float4 src_data = __ldcs((const float4*) (args.src + local_idx));
       __stwt((float4*) (args.dst + local_idx), src_data);
     }
@@ -1003,7 +1061,7 @@ LUMINARY_KERNEL void buffer_merge_error_threshold(const KernelArgsBufferMergeErr
     const uint32_t block_id =
       (p_rx >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + (p_ry >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) * args.block_grid_width;
 
-    if (__ldg(args.src_block_sample_counts + block_id) > 0) {
+    if ((__ldg(args.src_block_sample_counts + block_id) & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) != 0) {
       __stwt(args.dst + local_idx, __ldcs(args.src + local_idx));
     }
   }
@@ -1015,7 +1073,7 @@ LUMINARY_KERNEL void buffer_merge_error_threshold_counts(const KernelArgsBufferM
     return;
 
   const uint32_t src_count = __ldcs(args.src + block_id);
-  if (src_count > 0) {
+  if ((src_count & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) != 0) {
     __stwt(args.dst + block_id, src_count);
   }
 }

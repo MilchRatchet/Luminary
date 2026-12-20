@@ -41,15 +41,16 @@ static void _window_frametime_action(Window* window, Display* display, LuminaryH
 
       element_text(
         window, display, mouse_state,
-        (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                           .size         = (ElementSize) {.rel_width = 0.28f, .rel_height = 1.0f},
-                           .text         = "Converged:",
-                           .center_x     = false,
-                           .center_y     = true,
-                           .highlighting = false,
-                           .cache_text   = true,
-                           .auto_size    = false,
-                           .is_clickable = false});
+        (ElementTextArgs) {
+          .color        = 0xFFFFFFFF,
+          .size         = (ElementSize) {.rel_width = 0.28f, .rel_height = 1.0f},
+          .text         = "Converged:",
+          .center_x     = false,
+          .center_y     = true,
+          .highlighting = false,
+          .cache_text   = true,
+          .auto_size    = false,
+          .is_clickable = false});
 
       snprintf(
         text, sizeof(text), "%llu / %llu", (unsigned long long) stats.final_frame.converged_pixels,
@@ -57,29 +58,31 @@ static void _window_frametime_action(Window* window, Display* display, LuminaryH
 
       element_text(
         window, display, mouse_state,
-        (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                           .size         = (ElementSize) {.rel_width = 0.47f, .rel_height = 1.0f},
-                           .text         = text,
-                           .center_x     = false,
-                           .center_y     = true,
-                           .highlighting = false,
-                           .cache_text   = false,
-                           .auto_size    = false,
-                           .is_clickable = false});
+        (ElementTextArgs) {
+          .color        = 0xFFFFFFFF,
+          .size         = (ElementSize) {.rel_width = 0.47f, .rel_height = 1.0f},
+          .text         = text,
+          .center_x     = false,
+          .center_y     = true,
+          .highlighting = false,
+          .cache_text   = false,
+          .auto_size    = false,
+          .is_clickable = false});
 
       snprintf(text, sizeof(text), "(%.1f%%)", stats.final_frame.progress);
 
       element_text(
         window, display, mouse_state,
-        (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                           .size         = (ElementSize) {.rel_width = 0.25f, .rel_height = 1.0f},
-                           .text         = text,
-                           .center_x     = false,
-                           .center_y     = true,
-                           .highlighting = false,
-                           .cache_text   = false,
-                           .auto_size    = false,
-                           .is_clickable = false});
+        (ElementTextArgs) {
+          .color        = 0xFFFFFFFF,
+          .size         = (ElementSize) {.rel_width = 0.25f, .rel_height = 1.0f},
+          .text         = text,
+          .center_x     = false,
+          .center_y     = true,
+          .highlighting = false,
+          .cache_text   = false,
+          .auto_size    = false,
+          .is_clickable = false});
     }
     window_pop_section(window);
 
@@ -89,53 +92,56 @@ static void _window_frametime_action(Window* window, Display* display, LuminaryH
 
       element_text(
         window, display, mouse_state,
-        (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                           .size         = (ElementSize) {.rel_width = 0.28f, .rel_height = 1.0f},
-                           .text         = "Time:",
-                           .center_x     = false,
-                           .center_y     = true,
-                           .highlighting = false,
-                           .cache_text   = true,
-                           .auto_size    = false,
-                           .is_clickable = false});
+        (ElementTextArgs) {
+          .color        = 0xFFFFFFFF,
+          .size         = (ElementSize) {.rel_width = 0.28f, .rel_height = 1.0f},
+          .text         = "Time:",
+          .center_x     = false,
+          .center_y     = true,
+          .highlighting = false,
+          .cache_text   = true,
+          .auto_size    = false,
+          .is_clickable = false});
 
       _window_frametime_format_duration(text, sizeof(text), stats.final_frame.elapsed_time);
 
       element_text(
         window, display, mouse_state,
-        (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                           .size         = (ElementSize) {.rel_width = 0.36f, .rel_height = 1.0f},
-                           .text         = text,
-                           .center_x     = false,
-                           .center_y     = true,
-                           .highlighting = false,
-                           .cache_text   = false,
-                           .auto_size    = false,
-                           .is_clickable = false});
+        (ElementTextArgs) {
+          .color        = 0xFFFFFFFF,
+          .size         = (ElementSize) {.rel_width = 0.36f, .rel_height = 1.0f},
+          .text         = text,
+          .center_x     = false,
+          .center_y     = true,
+          .highlighting = false,
+          .cache_text   = false,
+          .auto_size    = false,
+          .is_clickable = false});
 
       if (stats.final_frame.converged_pixels >= stats.final_frame.total_pixels && stats.final_frame.total_pixels > 0) {
         snprintf(text, sizeof(text), "Done");
       }
       else if (stats.final_frame.converged_pixels > 0) {
-        char eta_text[64];
-        _window_frametime_format_duration(eta_text, sizeof(eta_text), stats.final_frame.estimated_remaining_time);
-        snprintf(text, sizeof(text), "ETA %s", eta_text);
+        char est_text[64];
+        _window_frametime_format_duration(est_text, sizeof(est_text), stats.final_frame.estimated_total_time);
+        snprintf(text, sizeof(text), "Est. %s", est_text);
       }
       else {
-        snprintf(text, sizeof(text), "ETA --");
+        snprintf(text, sizeof(text), "Est. --");
       }
 
       element_text(
         window, display, mouse_state,
-        (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                           .size         = (ElementSize) {.rel_width = 0.36f, .rel_height = 1.0f},
-                           .text         = text,
-                           .center_x     = false,
-                           .center_y     = true,
-                           .highlighting = false,
-                           .cache_text   = false,
-                           .auto_size    = false,
-                           .is_clickable = false});
+        (ElementTextArgs) {
+          .color        = 0xFFFFFFFF,
+          .size         = (ElementSize) {.rel_width = 0.36f, .rel_height = 1.0f},
+          .text         = text,
+          .center_x     = false,
+          .center_y     = true,
+          .highlighting = false,
+          .cache_text   = false,
+          .auto_size    = false,
+          .is_clickable = false});
     }
     window_pop_section(window);
   }
@@ -146,15 +152,16 @@ static void _window_frametime_action(Window* window, Display* display, LuminaryH
 
       element_text(
         window, display, mouse_state,
-        (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                           .size         = (ElementSize) {.rel_width = 0.35f, .rel_height = 1.0f},
-                           .text         = "Luminary:",
-                           .center_x     = false,
-                           .center_y     = true,
-                           .highlighting = false,
-                           .cache_text   = true,
-                           .auto_size    = false,
-                           .is_clickable = false});
+        (ElementTextArgs) {
+          .color        = 0xFFFFFFFF,
+          .size         = (ElementSize) {.rel_width = 0.35f, .rel_height = 1.0f},
+          .text         = "Luminary:",
+          .center_x     = false,
+          .center_y     = true,
+          .highlighting = false,
+          .cache_text   = true,
+          .auto_size    = false,
+          .is_clickable = false});
 
       char text[256];
 
@@ -164,29 +171,31 @@ static void _window_frametime_action(Window* window, Display* display, LuminaryH
 
       element_text(
         window, display, mouse_state,
-        (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                           .size         = (ElementSize) {.rel_width = 0.325f, .rel_height = 1.0f},
-                           .text         = text,
-                           .center_x     = false,
-                           .center_y     = true,
-                           .highlighting = false,
-                           .cache_text   = false,
-                           .auto_size    = false,
-                           .is_clickable = false});
+        (ElementTextArgs) {
+          .color        = 0xFFFFFFFF,
+          .size         = (ElementSize) {.rel_width = 0.325f, .rel_height = 1.0f},
+          .text         = text,
+          .center_x     = false,
+          .center_y     = true,
+          .highlighting = false,
+          .cache_text   = false,
+          .auto_size    = false,
+          .is_clickable = false});
 
       sprintf(text, "(%.2fms)", 1000.0 * time);
 
       element_text(
         window, display, mouse_state,
-        (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                           .size         = (ElementSize) {.rel_width = 0.325f, .rel_height = 1.0f},
-                           .text         = text,
-                           .center_x     = false,
-                           .center_y     = true,
-                           .highlighting = false,
-                           .cache_text   = false,
-                           .auto_size    = false,
-                           .is_clickable = false});
+        (ElementTextArgs) {
+          .color        = 0xFFFFFFFF,
+          .size         = (ElementSize) {.rel_width = 0.325f, .rel_height = 1.0f},
+          .text         = text,
+          .center_x     = false,
+          .center_y     = true,
+          .highlighting = false,
+          .cache_text   = false,
+          .auto_size    = false,
+          .is_clickable = false});
     }
     window_pop_section(window);
   }
@@ -197,15 +206,16 @@ static void _window_frametime_action(Window* window, Display* display, LuminaryH
 
     element_text(
       window, display, mouse_state,
-      (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                         .size         = (ElementSize) {.rel_width = 0.35f, .rel_height = 1.0f},
-                         .text         = "Mandarin Duck:",
-                         .center_x     = false,
-                         .center_y     = true,
-                         .highlighting = false,
-                         .cache_text   = true,
-                         .auto_size    = false,
-                         .is_clickable = false});
+      (ElementTextArgs) {
+        .color        = 0xFFFFFFFF,
+        .size         = (ElementSize) {.rel_width = 0.35f, .rel_height = 1.0f},
+        .text         = "Mandarin Duck:",
+        .center_x     = false,
+        .center_y     = true,
+        .highlighting = false,
+        .cache_text   = true,
+        .auto_size    = false,
+        .is_clickable = false});
 
     char text[256];
 
@@ -213,29 +223,31 @@ static void _window_frametime_action(Window* window, Display* display, LuminaryH
 
     element_text(
       window, display, mouse_state,
-      (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                         .size         = (ElementSize) {.rel_width = 0.325f, .rel_height = 1.0f},
-                         .text         = text,
-                         .center_x     = false,
-                         .center_y     = true,
-                         .highlighting = false,
-                         .cache_text   = false,
-                         .auto_size    = false,
-                         .is_clickable = false});
+      (ElementTextArgs) {
+        .color        = 0xFFFFFFFF,
+        .size         = (ElementSize) {.rel_width = 0.325f, .rel_height = 1.0f},
+        .text         = text,
+        .center_x     = false,
+        .center_y     = true,
+        .highlighting = false,
+        .cache_text   = false,
+        .auto_size    = false,
+        .is_clickable = false});
 
     sprintf(text, "(%.2fms)", 1000.0 * display->frametime);
 
     element_text(
       window, display, mouse_state,
-      (ElementTextArgs) {.color        = 0xFFFFFFFF,
-                         .size         = (ElementSize) {.rel_width = 0.325f, .rel_height = 1.0f},
-                         .text         = text,
-                         .center_x     = false,
-                         .center_y     = true,
-                         .highlighting = false,
-                         .cache_text   = false,
-                         .auto_size    = false,
-                         .is_clickable = false});
+      (ElementTextArgs) {
+        .color        = 0xFFFFFFFF,
+        .size         = (ElementSize) {.rel_width = 0.325f, .rel_height = 1.0f},
+        .text         = text,
+        .center_x     = false,
+        .center_y     = true,
+        .highlighting = false,
+        .cache_text   = false,
+        .auto_size    = false,
+        .is_clickable = false});
   }
   window_pop_section(window);
 }

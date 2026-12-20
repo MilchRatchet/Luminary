@@ -60,6 +60,38 @@ LUMINARY_FUNCTION uint32_t adaptive_sampling_get_block_index(const uint32_t x, c
   return adaptive_sampling_x + adaptive_sampling_y * adaptive_sampling_width;
 }
 
+LUMINARY_FUNCTION ARGB8 adaptive_sampling_get_device_color(const uint8_t color_slot) {
+  ARGB8 color;
+  color.a = 0xFF;
+  switch (color_slot & 3u) {
+    case 0:
+      // Main device: Mandarin Duck MD_COLOR_ACCENT_LIGHT_1 (0xFFF0BB78)
+      color.r = 0xF0;
+      color.g = 0xBB;
+      color.b = 0x78;
+      break;
+    case 1:
+      // Secondary device 1: Mandarin Duck MD_COLOR_ACCENT_LIGHT_2 (0xFFEFB6C8)
+      color.r = 0xEF;
+      color.g = 0xB6;
+      color.b = 0xC8;
+      break;
+    case 2:
+      // Secondary device 2: Mandarin Duck MD_COLOR_ACCENT_2 (0xFFAA5486)
+      color.r = 0xAA;
+      color.g = 0x54;
+      color.b = 0x86;
+      break;
+    default:
+      // Secondary device 3: darker shade of MD_COLOR_ACCENT_2 (0xFF6B3254)
+      color.r = 0x6B;
+      color.g = 0x32;
+      color.b = 0x54;
+      break;
+  }
+  return color;
+}
+
 template <bool FIRST_STAGE_ONLY>
 LUMINARY_FUNCTION uint32_t adapative_sampling_get_sample_offset(const uint32_t x, const uint32_t y) {
   uint32_t sample_id = device.state.sample_allocation.stage_sample_offsets[0];
@@ -475,7 +507,8 @@ LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const Kerne
           atomicAdd(args.dst_converged_pixels, block_pixels);
         }
 
-        global_block = UINT32_MAX;
+        device.ptrs.adaptive_sampling_block_sample_counts[global_block] = n | ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT;
+        global_block                                                    = UINT32_MAX;
       }
     }
 
