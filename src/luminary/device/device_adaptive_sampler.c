@@ -121,6 +121,9 @@ LuminaryResult adaptive_sampler_reset_error_threshold(AdaptiveSampler* sampler) 
   sampler->error_threshold_block_devices_version++;
 
   memset(sampler->error_threshold_converged_pixels, 0, sizeof(sampler->error_threshold_converged_pixels));
+  sampler->error_threshold_last_total_converged_pixels = 0;
+  sampler->error_threshold_estimated_total_time        = 0.0;
+  sampler->error_threshold_finish_elapsed_time         = 0.0;
   memset(sampler->error_threshold_device_active, 0, sizeof(sampler->error_threshold_device_active));
   memset(sampler->error_threshold_device_finished, 0, sizeof(sampler->error_threshold_device_finished));
   memset(sampler->error_threshold_device_flushed, 0, sizeof(sampler->error_threshold_device_flushed));
@@ -213,7 +216,8 @@ LuminaryResult adaptive_sampler_claim_error_threshold_blocks(
 }
 
 LuminaryResult adaptive_sampler_update_error_threshold_device_progress(
-  AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t* total_converged_pixels) {
+  AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t total_pixels, double elapsed_time,
+  uint32_t* total_converged_pixels) {
   __CHECK_NULL_ARGUMENT(sampler);
   __CHECK_NULL_ARGUMENT(total_converged_pixels);
   __DEBUG_ASSERT(device_index < LUMINARY_MAX_NUM_DEVICES);
@@ -230,6 +234,18 @@ LuminaryResult adaptive_sampler_update_error_threshold_device_progress(
     }
   }
 
+  if (sum > sampler->error_threshold_last_total_converged_pixels) {
+    if (elapsed_time > 0.0) {
+      if (sum < total_pixels) {
+        sampler->error_threshold_estimated_total_time = elapsed_time * (double) total_pixels / (double) sum;
+      }
+      else {
+        sampler->error_threshold_estimated_total_time = elapsed_time;
+      }
+    }
+    sampler->error_threshold_last_total_converged_pixels = sum;
+  }
+
   __FAILURE_HANDLE_UNLOCK_CRITICAL();
   __FAILURE_HANDLE(mutex_unlock(sampler->error_threshold_mutex));
 
@@ -241,7 +257,8 @@ LuminaryResult adaptive_sampler_update_error_threshold_device_progress(
 }
 
 LuminaryResult adaptive_sampler_mark_error_threshold_device_finished(
-  AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t* total_converged_pixels, bool* all_finished) {
+  AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t total_pixels, double elapsed_time,
+  uint32_t* total_converged_pixels, bool* all_finished) {
   __CHECK_NULL_ARGUMENT(sampler);
   __CHECK_NULL_ARGUMENT(total_converged_pixels);
   __CHECK_NULL_ARGUMENT(all_finished);
@@ -264,6 +281,18 @@ LuminaryResult adaptive_sampler_mark_error_threshold_device_finished(
     }
   }
 
+  if (done) {
+    sampler->error_threshold_finish_elapsed_time         = elapsed_time;
+    sampler->error_threshold_estimated_total_time        = elapsed_time;
+    sampler->error_threshold_last_total_converged_pixels = sum;
+  }
+  else if (sum > sampler->error_threshold_last_total_converged_pixels) {
+    if (elapsed_time > 0.0 && sum < total_pixels) {
+      sampler->error_threshold_estimated_total_time = elapsed_time * (double) total_pixels / (double) sum;
+    }
+    sampler->error_threshold_last_total_converged_pixels = sum;
+  }
+
   __FAILURE_HANDLE_UNLOCK_CRITICAL();
   __FAILURE_HANDLE(mutex_unlock(sampler->error_threshold_mutex));
 
@@ -271,6 +300,44 @@ LuminaryResult adaptive_sampler_mark_error_threshold_device_finished(
 
   *total_converged_pixels = sum;
   *all_finished           = done;
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult adaptive_sampler_get_error_threshold_progress(
+  AdaptiveSampler* sampler, uint32_t* total_converged_pixels, bool* all_finished, double* estimated_total_time,
+  double* finish_elapsed_time) {
+  __CHECK_NULL_ARGUMENT(sampler);
+  __CHECK_NULL_ARGUMENT(total_converged_pixels);
+  __CHECK_NULL_ARGUMENT(all_finished);
+  __CHECK_NULL_ARGUMENT(estimated_total_time);
+  __CHECK_NULL_ARGUMENT(finish_elapsed_time);
+
+  __FAILURE_HANDLE_LOCK_CRITICAL();
+  __FAILURE_HANDLE_CRITICAL(mutex_lock(sampler->error_threshold_mutex));
+
+  uint32_t sum    = 0;
+  bool any_active = false;
+  bool done       = true;
+  for (uint32_t i = 0; i < LUMINARY_MAX_NUM_DEVICES; i++) {
+    if (sampler->error_threshold_device_active[i]) {
+      any_active = true;
+      sum += sampler->error_threshold_converged_pixels[i];
+      if (sampler->error_threshold_device_finished[i] == false) {
+        done = false;
+      }
+    }
+  }
+
+  *total_converged_pixels = sum;
+  *all_finished           = any_active && done;
+  *estimated_total_time   = sampler->error_threshold_estimated_total_time;
+  *finish_elapsed_time    = sampler->error_threshold_finish_elapsed_time;
+
+  __FAILURE_HANDLE_UNLOCK_CRITICAL();
+  __FAILURE_HANDLE(mutex_unlock(sampler->error_threshold_mutex));
+
+  __FAILURE_HANDLE_CHECK_CRITICAL();
 
   return LUMINARY_SUCCESS;
 }

@@ -483,16 +483,21 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
       }
 
       if (renderer->error_threshold.total_tasks == 0) {
-        uint32_t total_converged_pixels = converged_pixels;
-        bool all_finished               = true;
+        const double finish_elapsed_time = (renderer->error_threshold.start_timestamp != 0)
+                                             ? _thread_status_get_elapsed_time(renderer->error_threshold.start_timestamp)
+                                             : 0.0;
+        uint32_t total_converged_pixels  = converged_pixels;
+        bool all_finished                = true;
         __FAILURE_HANDLE(adaptive_sampler_mark_error_threshold_device_finished(
-          renderer->args.shared_sampler, device->index, converged_pixels, &total_converged_pixels, &all_finished));
+          renderer->args.shared_sampler, device->index, converged_pixels, renderer->error_threshold.total_pixels, finish_elapsed_time,
+          &total_converged_pixels, &all_finished));
 
-        const double finish_elapsed_time               = _thread_status_get_elapsed_time(renderer->error_threshold.start_timestamp);
-        renderer->error_threshold.estimated_total_time = finish_elapsed_time;
-        renderer->error_threshold.converged_pixels     = total_converged_pixels;
-        renderer->error_threshold.finish_elapsed_time  = finish_elapsed_time;
-        renderer->error_threshold.finished             = true;
+        if (all_finished) {
+          renderer->error_threshold.estimated_total_time = finish_elapsed_time;
+        }
+        renderer->error_threshold.converged_pixels    = total_converged_pixels;
+        renderer->error_threshold.finish_elapsed_time = finish_elapsed_time;
+        renderer->error_threshold.finished            = true;
         renderer->status_flags &= ~DEVICE_RENDERER_STATUS_FLAG_IN_PROGRESS;
         renderer->status_flags |= DEVICE_RENDERER_STATUS_FLAG_FINISHED;
 
@@ -502,15 +507,17 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
         return LUMINARY_SUCCESS;
       }
 
+      const double elapsed_time =
+        (renderer->error_threshold.start_timestamp != 0) ? _thread_status_get_elapsed_time(renderer->error_threshold.start_timestamp) : 0.0;
       uint32_t total_converged_pixels = converged_pixels;
       __FAILURE_HANDLE(adaptive_sampler_update_error_threshold_device_progress(
-        renderer->args.shared_sampler, device->index, converged_pixels, &total_converged_pixels));
+        renderer->args.shared_sampler, device->index, converged_pixels, renderer->error_threshold.total_pixels, elapsed_time,
+        &total_converged_pixels));
 
       const uint32_t prev_converged_pixels = renderer->error_threshold.converged_pixels;
       if (total_converged_pixels > prev_converged_pixels) {
         const uint32_t total_pixels = renderer->error_threshold.total_pixels;
-        if (renderer->error_threshold.start_timestamp != 0) {
-          const double elapsed_time = _thread_status_get_elapsed_time(renderer->error_threshold.start_timestamp);
+        if (elapsed_time > 0.0) {
           if (total_converged_pixels < total_pixels) {
             renderer->error_threshold.estimated_total_time = elapsed_time * (double) total_pixels / (double) total_converged_pixels;
           }
@@ -702,8 +709,15 @@ LuminaryResult device_renderer_get_final_frame_stats(DeviceRenderer* renderer, L
 
   const uint32_t total_pixels    = renderer->error_threshold.total_pixels;
   uint32_t converged_pixels      = renderer->error_threshold.converged_pixels;
-  const bool finished            = renderer->error_threshold.finished;
+  bool finished                  = renderer->error_threshold.finished;
+  double estimated_total_time    = renderer->error_threshold.estimated_total_time;
+  double finish_elapsed_time     = renderer->error_threshold.finish_elapsed_time;
   const uint64_t start_timestamp = renderer->error_threshold.start_timestamp;
+
+  if (renderer->args.shared_sampler) {
+    __FAILURE_HANDLE(adaptive_sampler_get_error_threshold_progress(
+      renderer->args.shared_sampler, &converged_pixels, &finished, &estimated_total_time, &finish_elapsed_time));
+  }
 
   if (finished || converged_pixels > total_pixels) {
     converged_pixels = total_pixels;
@@ -715,13 +729,13 @@ LuminaryResult device_renderer_get_final_frame_stats(DeviceRenderer* renderer, L
   stats->progress         = (total_pixels > 0) ? (100.0f * (float) converged_pixels / (float) total_pixels) : 100.0f;
 
   if (finished) {
-    stats->elapsed_time         = renderer->error_threshold.finish_elapsed_time;
-    stats->estimated_total_time = renderer->error_threshold.finish_elapsed_time;
+    stats->elapsed_time         = finish_elapsed_time;
+    stats->estimated_total_time = finish_elapsed_time;
   }
   else if (start_timestamp != 0) {
     stats->elapsed_time = _thread_status_get_elapsed_time(start_timestamp);
     if (converged_pixels > 0) {
-      stats->estimated_total_time = renderer->error_threshold.estimated_total_time;
+      stats->estimated_total_time = estimated_total_time;
     }
   }
 

@@ -66,6 +66,9 @@ struct AdaptiveSampler {
   uint32_t error_threshold_block_devices_count;
   uint32_t error_threshold_block_devices_version;
   uint32_t error_threshold_converged_pixels[LUMINARY_MAX_NUM_DEVICES];
+  uint32_t error_threshold_last_total_converged_pixels;
+  double error_threshold_estimated_total_time;
+  double error_threshold_finish_elapsed_time;
   bool error_threshold_device_active[LUMINARY_MAX_NUM_DEVICES];
   bool error_threshold_device_finished[LUMINARY_MAX_NUM_DEVICES];
   bool error_threshold_device_flushed[LUMINARY_MAX_NUM_DEVICES];
@@ -80,9 +83,14 @@ LuminaryResult adaptive_sampler_set_error_threshold_device_active(AdaptiveSample
 LuminaryResult adaptive_sampler_claim_error_threshold_blocks(
   AdaptiveSampler* sampler, uint32_t device_index, uint32_t* slot_block_ids, uint32_t slot_count, uint32_t* claimed_count);
 LuminaryResult adaptive_sampler_update_error_threshold_device_progress(
-  AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t* total_converged_pixels);
+  AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t total_pixels, double elapsed_time,
+  uint32_t* total_converged_pixels);
 LuminaryResult adaptive_sampler_mark_error_threshold_device_finished(
-  AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t* total_converged_pixels, bool* all_finished);
+  AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t total_pixels, double elapsed_time,
+  uint32_t* total_converged_pixels, bool* all_finished);
+LuminaryResult adaptive_sampler_get_error_threshold_progress(
+  AdaptiveSampler* sampler, uint32_t* total_converged_pixels, bool* all_finished, double* estimated_total_time,
+  double* finish_elapsed_time);
 LuminaryResult adaptive_sampler_mark_error_threshold_device_flushed(
   AdaptiveSampler* sampler, uint32_t device_index, bool* main_finished_and_all_flushed);
 LuminaryResult adaptive_sampler_error_threshold_all_flushed(AdaptiveSampler* sampler, bool* all_flushed);
