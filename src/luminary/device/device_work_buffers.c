@@ -86,7 +86,8 @@ LuminaryResult device_work_buffers_update(DeviceWorkBuffers* buffers, const Devi
     *buffers_have_changed                  = true;
   }
 
-  if (info->thread_count != buffers->allocated_thread_count) {
+  const bool thread_count_changed = (info->thread_count != buffers->allocated_thread_count);
+  if (thread_count_changed) {
     __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->task_queues, sizeof(DeviceTaskQueue) * info->thread_count));
     __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->task_work_pending, sizeof(uint32_t)));
     __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->resident_task_count, sizeof(uint32_t)));
@@ -106,6 +107,15 @@ LuminaryResult device_work_buffers_update(DeviceWorkBuffers* buffers, const Devi
   else if (info->enable_splitting == false && buffers->split_tasks != 0) {
     __FAILURE_HANDLE(_BUFFER_FREE(buffers->split_tasks));
     __FAILURE_HANDLE(_BUFFER_FREE(buffers->split_progress));
+    *buffers_have_changed = true;
+  }
+
+  if (info->enable_splitting && (buffers->split_replay_masks == 0 || thread_count_changed)) {
+    __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->split_replay_masks, sizeof(uint32_t) * info->thread_count));
+    *buffers_have_changed = true;
+  }
+  else if (info->enable_splitting == false && buffers->split_replay_masks != 0) {
+    __FAILURE_HANDLE(_BUFFER_FREE(buffers->split_replay_masks));
     *buffers_have_changed = true;
   }
 
@@ -137,6 +147,7 @@ LuminaryResult device_work_buffers_get_ptrs(DeviceWorkBuffers* buffers, DeviceWo
   __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, task_states));
   __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, split_tasks));
   __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, split_progress));
+  __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, split_replay_masks));
   __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, task_direct_light));
   __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, task_results));
   __FAILURE_HANDLE(_BUFFER_GET_PTR(buffers, ptrs, task_queues));
@@ -166,6 +177,7 @@ LuminaryResult device_work_buffers_destroy(DeviceWorkBuffers** buffers) {
   __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->task_states));
   __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->split_tasks));
   __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->split_progress));
+  __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->split_replay_masks));
   __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->task_direct_light));
   __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->task_results));
   __FAILURE_HANDLE(_BUFFER_FREE((*buffers)->task_queues));

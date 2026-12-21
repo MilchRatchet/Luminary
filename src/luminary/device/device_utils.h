@@ -475,6 +475,7 @@ struct DevicePointers {
   DeviceTaskState* LUM_RESTRICT task_states;
   DeviceTaskState* LUM_RESTRICT split_tasks;
   uint32_t* LUM_RESTRICT split_progress;
+  uint32_t* LUM_RESTRICT split_replay_masks;
   DeviceTaskDirectLight* LUM_RESTRICT task_direct_light;
   DeviceTaskResult* LUM_RESTRICT task_results;
   DeviceTaskQueue* LUM_RESTRICT task_queues;

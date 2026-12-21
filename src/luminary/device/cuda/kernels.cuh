@@ -658,6 +658,7 @@ LUMINARY_KERNEL void tasks_sort() {
   }
 
   // Directly expand pending splits from warp-striped split_tasks into POSTSORT.
+  uint32_t split_replay_mask              = 0u;
   const bool thread_has_expandable_splits = has_split_tasks && pending_splits != 0u && presort_count < capacity;
   if (__any_sync(0xFFFFFFFF, thread_has_expandable_splits)) {
     uint32_t pending_remaining    = pending_splits;
@@ -703,17 +704,26 @@ LUMINARY_KERNEL void tasks_sort() {
 
 #pragma unroll
       for (uint32_t task_index = 0; task_index < SHADING_TASK_INDEX_TOTAL; task_index++) {
-        const uint32_t ballot     = __ballot_sync(0xFFFFFFFF, (index == (ShadingTaskIndex) task_index));
-        const uint32_t type_count = __popc(ballot);
+        const uint32_t ballot      = __ballot_sync(0xFFFFFFFF, (index == (ShadingTaskIndex) task_index));
+        const uint32_t type_count  = __popc(ballot);
+        const uint32_t range_start = warp_offsets[task_index];
 
         if (index == (ShadingTaskIndex) task_index) {
           const uint32_t rank       = __popc(ballot & ((1u << thread_id_in_warp) - 1));
-          const uint32_t dst_offset = warp_offsets[task_index] + rank;
+          const uint32_t dst_offset = range_start + rank;
 
           dst_task_base_address = task_arbitrary_warp_address(dst_offset, TASK_STATE_BUFFER_INDEX_POSTSORT);
         }
 
-        warp_offsets[task_index] += type_count;
+        if (task_index <= SHADING_TASK_INDEX_OCEAN) {
+          const uint32_t rel = (thread_id_in_warp - range_start) & WARP_SIZE_MASK;
+          if (rel < type_count) {
+            const uint32_t dst_slot = (range_start + rel) >> WARP_SIZE_LOG;
+            split_replay_mask |= 1u << dst_slot;
+          }
+        }
+
+        warp_offsets[task_index] = range_start + type_count;
       }
 
       if (active) {
@@ -729,6 +739,9 @@ LUMINARY_KERNEL void tasks_sort() {
   }
 
   device.ptrs.trace_counts[THREAD_ID] = 0;
+
+  if (has_split_tasks)
+    __stcs(device.ptrs.split_replay_masks + THREAD_ID, split_replay_mask);
 }
 
 LUMINARY_FUNCTION RGBF final_image_get_undersampling_sample(
@@ -875,7 +888,7 @@ LUMINARY_KERNEL void convert_RGBF_to_ARGB8(const KernelArgsConvertRGBFToARGB8 ar
         const uint32_t block_id  = adaptive_sampling_get_block_index(internal_x, internal_y);
         const uint32_t raw_count = __ldg(device.ptrs.adaptive_sampling_block_sample_counts + block_id);
         if ((raw_count & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) == 0) {
-          const uint8_t color_slot     = __ldg(device.ptrs.adaptive_sampling_block_device_ids + block_id);
+          const uint8_t color_slot = __ldg(device.ptrs.adaptive_sampling_block_device_ids + block_id);
           ARGB8 converted_pixel;
           if (color_slot != ADAPTIVE_SAMPLING_BLOCK_DEVICE_INVALID) {
             converted_pixel = adaptive_sampling_get_device_color(color_slot);
