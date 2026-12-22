@@ -704,6 +704,18 @@ static LuminaryResult _device_manager_add_output_request_queue_work(
 
   __FAILURE_HANDLE(device_add_output_request(device, args->props, args->promise_handle));
 
+  if (
+    device->state_abort == false && device->context->renderer->args.enable_error_threshold
+    && device->context->renderer->error_threshold.finished) {
+    bool all_flushed = false;
+    __FAILURE_HANDLE(adaptive_sampler_error_threshold_all_flushed(device_manager->adaptive_sampler, &all_flushed));
+
+    if (all_flushed) {
+      const uint32_t output_event_id = (device->context->renderer->event_id > 0) ? (device->context->renderer->event_id - 1) : 0;
+      __FAILURE_HANDLE(device_context_output_sample(device->context, output_event_id));
+    }
+  }
+
   return LUMINARY_SUCCESS;
 }
 
