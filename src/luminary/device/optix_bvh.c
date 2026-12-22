@@ -543,7 +543,7 @@ LuminaryResult optix_bvh_particles_gas_build(OptixBVH* bvh, Device* device, cons
   memset(&build_input, 0, sizeof(OptixBuildInput));
   build_input.type = OPTIX_BUILD_INPUT_TYPE_SPHERES;
 
-  const uint32_t vertex_count = particles_handle->allocated_count;
+  const uint32_t vertex_count = particles_handle->allocated_count * PARTICLES_SUPER_TILE_COUNT;
 
   CUdeviceptr device_vertex_buffer_ptr = DEVICE_CUPTR(particles_handle->vertex_buffer);
   CUdeviceptr device_radius_buffer_ptr = (vertex_count > 0) ? (device_vertex_buffer_ptr + 3 * sizeof(float)) : (CUdeviceptr) 0;

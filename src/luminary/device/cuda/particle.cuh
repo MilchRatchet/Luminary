@@ -166,7 +166,16 @@ LUMINARY_KERNEL void particle_generate(const KernelArgsParticleGenerate args) {
     const float random_size = 2.0f * white_noise_offset(args.seed + id * 4 + 3) - 1.0f;
     const float radius      = fmaxf(args.radius + random_size * args.radius_variation, 0.0f);
 
-    __stcs(args.vertex_buffer + id, make_float4(x, y, z, radius));
+    // Replicate across 3x3x3 super-tile (must match PARTICLES_SUPER_TILE_DIM in device_particle.h)
+    const uint32_t base = id * 27u;
+    uint32_t idx        = base;
+    for (uint32_t ox = 0; ox < 3; ox++) {
+      for (uint32_t oy = 0; oy < 3; oy++) {
+        for (uint32_t oz = 0; oz < 3; oz++) {
+          __stcs(args.vertex_buffer + idx++, make_float4(x + (float) ox, y + (float) oy, z + (float) oz, radius));
+        }
+      }
+    }
 
     id += blockDim.x * gridDim.x;
   }

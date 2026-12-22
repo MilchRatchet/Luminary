@@ -17,16 +17,14 @@
 struct OptixKernelConfig {
   const char* name;
   uint32_t register_count;
-  bool allow_gas;
   bool uses_spheres;
 } typedef OptixKernelConfig;
 
-// TODO: Make register count architecture dependent.
 static const OptixKernelConfig optix_kernel_configs[OPTIX_KERNEL_TYPE_COUNT] = {
-  [OPTIX_KERNEL_TYPE_RAYTRACE] = {.name = "optix_kernel_raytrace", .register_count = 40, .allow_gas = false, .uses_spheres = true},
-  [OPTIX_KERNEL_TYPE_SHADOW]   = {.name = "optix_kernel_shadow", .register_count = 40, .allow_gas = true, .uses_spheres = false},
-  [OPTIX_KERNEL_TYPE_SHADOW_VOLUME] =
-    {.name = "optix_kernel_shadow_volume", .register_count = 40, .allow_gas = false, .uses_spheres = false}};
+  [OPTIX_KERNEL_TYPE_RAYTRACE]      = {.name = "optix_kernel_raytrace", .register_count = 80, .uses_spheres = true},
+  [OPTIX_KERNEL_TYPE_SHADOW]        = {.name = "optix_kernel_shadow", .register_count = 80, .uses_spheres = false},
+  [OPTIX_KERNEL_TYPE_SHADOW_VOLUME] = {.name = "optix_kernel_shadow_volume", .register_count = 80, .uses_spheres = false},
+};
 
 static const char* optix_anyhit_function_names[OPTIX_KERNEL_FUNCTION_COUNT] = {
   "__anyhit__geometry_trace", NULL, "__anyhit__shadow_trace", "__anyhit__shadow_sun_trace", "__anyhit__light_bsdf_trace"};
@@ -151,9 +149,7 @@ LuminaryResult optix_kernel_create(OptixKernel** kernel, Device* device, OptixKe
   memset(&pipeline_compile_options, 0, sizeof(OptixPipelineCompileOptions));
 
   pipeline_compile_options.usesMotionBlur                   = 0;
-  pipeline_compile_options.traversableGraphFlags            = (optix_kernel_configs[type].allow_gas)
-                                                                ? OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_ANY
-                                                                : OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_LEVEL_INSTANCING;
+  pipeline_compile_options.traversableGraphFlags            = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_LEVEL_INSTANCING;
   pipeline_compile_options.numPayloadValues                 = 0;
   pipeline_compile_options.numAttributeValues               = 2;
   pipeline_compile_options.exceptionFlags                   = OPTIX_EXCEPTION_FLAG_NONE;

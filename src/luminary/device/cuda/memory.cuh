@@ -213,6 +213,14 @@ LUMINARY_FUNCTION DeviceTaskTrace task_trace_load(const uint32_t base_address) {
   return load_task_state<DeviceTaskTrace, float4>(device.ptrs.task_states, base_address, offsetof(DeviceTaskState, trace_result));
 }
 
+LUMINARY_FUNCTION TriangleHandle task_trace_handle_load(const uint32_t base_address) {
+  return load_task_state<TriangleHandle, float2>(device.ptrs.task_states, base_address, offsetof(DeviceTaskState, trace_result.handle));
+}
+
+LUMINARY_FUNCTION float task_trace_depth_load(const uint32_t base_address) {
+  return load_task_state<float, float>(device.ptrs.task_states, base_address, offsetof(DeviceTaskState, trace_result.depth));
+}
+
 LUMINARY_FUNCTION DeviceTaskThroughput task_throughput_load(const uint32_t base_address) {
   return load_task_state<DeviceTaskThroughput, float4>(device.ptrs.task_states, base_address, offsetof(DeviceTaskState, throughput));
 }

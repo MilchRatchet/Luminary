@@ -3,6 +3,9 @@
 
 #include "device_utils.h"
 
+#define PARTICLES_SUPER_TILE_DIM 3
+#define PARTICLES_SUPER_TILE_COUNT (PARTICLES_SUPER_TILE_DIM * PARTICLES_SUPER_TILE_DIM * PARTICLES_SUPER_TILE_DIM)
+
 struct Device typedef Device;
 struct OptixBVH typedef OptixBVH;
 

@@ -16,8 +16,12 @@
 // GBufferMetaData
 ////////////////////////////////////////////////////////////////////
 
-LUMINARY_FUNCTION void optix_write_out_gbuffer_meta(const DeviceTask task, OptixRaytraceResult result) {
-  if (device.state.undersampling == 0 || path_id_get_depth(task.path_id) != 0)
+LUMINARY_FUNCTION void optix_write_out_gbuffer_meta(const uint32_t task_base_address) {
+  if (device.state.undersampling == 0)
+    return;
+
+  const DeviceTask task = task_load(task_base_address);
+  if (path_id_get_depth(task.path_id) != 0)
     return;
 
   const uint32_t shift = device.settings.supersampling + 1;
@@ -40,25 +44,28 @@ LUMINARY_FUNCTION void optix_write_out_gbuffer_meta(const DeviceTask task, Optix
       return;
   }
 
+  const float depth           = task_trace_depth_load(task_base_address);
+  const TriangleHandle handle = task_trace_handle_load(task_base_address);
+
   uint16_t material_id = MATERIAL_ID_INVALID;
   uint32_t instance_id = HIT_TYPE_INVALID;
 
-  if (result.handle.instance_id <= HIT_TYPE_TRIANGLE_ID_LIMIT) {
-    const uint32_t mesh_id = mesh_id_load(result.handle.instance_id);
+  if (handle.instance_id <= HIT_TYPE_TRIANGLE_ID_LIMIT) {
+    const uint32_t mesh_id = mesh_id_load(handle.instance_id);
 
     uint16_t triangle_flags;
-    material_id = material_id_and_flags_load(mesh_id, result.handle.tri_id, triangle_flags);
-    instance_id = result.handle.instance_id;
+    material_id = material_id_and_flags_load(mesh_id, handle.tri_id, triangle_flags);
+    instance_id = handle.instance_id;
   }
 
   vec3 rel_hit_pos = get_vector(0.0f, 0.0f, 0.0f);
-  if (result.depth < FLT_MAX) {
-    rel_hit_pos = scale_vector(task.ray, result.depth);
+  if (depth < FLT_MAX) {
+    rel_hit_pos = scale_vector(task.ray, depth);
   }
 
   GBufferMetaData meta_data;
 
-  meta_data.depth              = result.depth;
+  meta_data.depth              = depth;
   meta_data.instance_id        = instance_id;
   meta_data.material_id        = material_id;
   meta_data.rel_hit_x_bfloat16 = bfloat_pack(rel_hit_pos.x);
@@ -78,21 +85,27 @@ LUMINARY_FUNCTION void optix_write_out_gbuffer_meta(const DeviceTask task, Optix
 // Raytracing passes
 ////////////////////////////////////////////////////////////////////
 
-LUMINARY_FUNCTION void optix_raytrace_geometry(const DeviceTask task, OptixRaytraceResult& result) {
+LUMINARY_FUNCTION void optix_raytrace_geometry(const uint32_t task_base_address) {
+  const DeviceTask task = task_load(task_base_address);
+
   OptixKernelFunctionGeometryTracePayload payload;
   payload.depth = FLT_MAX;
 
   optixKernelFunctionGeometryTrace(
-    device.optix_bvh, task.origin, task.ray, 0.0f, result.depth, 0.0f, OptixVisibilityMask(0xFFFF), OPTIX_RAY_FLAG_NONE,
+    device.optix_bvh, task.origin, task.ray, 0.0f, FLT_MAX, 0.0f, OptixVisibilityMask(0xFFFF), OPTIX_RAY_FLAG_NONE,
     OPTIX_TRACE_STATUS_EXECUTE, payload);
 
-  if (payload.depth != FLT_MAX) {
-    result.depth  = payload.depth;
-    result.handle = payload.handle;
-  }
+  // Not hitting anything is always a sky hit, so force that here.
+  const TriangleHandle handle = (payload.depth != FLT_MAX) ? payload.handle : triangle_handle_get(HIT_TYPE_SKY, 0);
+
+  task_trace_handle_store(task_base_address, handle);
+  task_trace_depth_store(task_base_address, payload.depth);
 }
 
-LUMINARY_FUNCTION void optix_raytrace_particles(const DeviceTask task, const uint32_t task_base_address, OptixRaytraceResult& result) {
+LUMINARY_FUNCTION void optix_raytrace_particles(const uint32_t task_base_address) {
+  const DeviceTask task = task_load(task_base_address);
+  const float max_depth = task_trace_depth_load(task_base_address);
+
   OptixTraceStatus trace_status = OPTIX_TRACE_STATUS_EXECUTE;
 
   if (device.particles.active == false)
@@ -119,28 +132,32 @@ LUMINARY_FUNCTION void optix_raytrace_particles(const DeviceTask task, const uin
   payload.instance_id = HIT_TYPE_REJECT;
 
   optixKernelFunctionParticleTrace(
-    device.optix_bvh_particles, pos, scaled_ray, 0.0f, result.depth, 0.0f, OptixVisibilityMask(0xFFFF), OPTIX_RAY_FLAG_DISABLE_ANYHIT,
+    device.optix_bvh_particles, pos, scaled_ray, 0.0f, max_depth, 0.0f, OptixVisibilityMask(0xFFFF), OPTIX_RAY_FLAG_DISABLE_ANYHIT,
     trace_status, payload);
 
-  if (payload.instance_id != HIT_TYPE_REJECT) {
-    payload.instance_id = HIT_TYPE_PARTICLE_MIN + payload.instance_id;
+  if (payload.instance_id == HIT_TYPE_REJECT)
+    return;
 
-    result.handle = triangle_handle_get(payload.instance_id, 0);
-    result.depth  = payload.depth;
-  }
+  const TriangleHandle handle = triangle_handle_get(HIT_TYPE_PARTICLE_MIN + payload.instance_id, 0);
+
+  task_trace_handle_store(task_base_address, handle);
+  task_trace_depth_store(task_base_address, payload.depth);
 }
 
-LUMINARY_FUNCTION void optix_raytrace_ocean(const DeviceTask task, OptixRaytraceResult& result) {
+LUMINARY_FUNCTION void optix_raytrace_ocean(const uint32_t task_base_address) {
   if (device.ocean.active == false)
     return;
 
+  const DeviceTask task   = task_load(task_base_address);
   const float ocean_depth = ocean_intersection_distance(task.origin, task.ray);
 
-  if (ocean_depth < result.depth) {
-    result.depth              = ocean_depth;
-    result.handle.instance_id = HIT_TYPE_OCEAN;
-    result.handle.tri_id      = 0;
-  }
+  if (ocean_depth >= task_trace_depth_load(task_base_address))
+    return;
+
+  const TriangleHandle handle = triangle_handle_get(HIT_TYPE_OCEAN, 0);
+
+  task_trace_handle_store(task_base_address, handle);
+  task_trace_depth_store(task_base_address, ocean_depth);
 }
 
 extern "C" __global__ void __raygen__optix() {
@@ -153,23 +170,9 @@ extern "C" __global__ void __raygen__optix() {
     return;
 
   const uint32_t task_base_address = task_get_base_address(task_id, TASK_STATE_BUFFER_INDEX_PRESORT);
-  const DeviceTask task            = task_load(task_base_address);
 
-  OptixRaytraceResult result;
-  result.handle = triangle_handle_get(HIT_TYPE_SKY, 0);
-  result.depth  = FLT_MAX;
-
-  optix_raytrace_geometry(task, result);
-  optix_raytrace_particles(task, task_base_address, result);
-  optix_raytrace_ocean(task, result);
-
-  // If we didn't hit anything, the result handle could be the ignore handle,
-  // regardless, not hitting anything is always a sky hit so just force that here.
-  if (result.depth == FLT_MAX)
-    result.handle = triangle_handle_get(HIT_TYPE_SKY, 0);
-
-  task_trace_handle_store(task_base_address, result.handle);
-  task_trace_depth_store(task_base_address, result.depth);
-
-  optix_write_out_gbuffer_meta(task, result);
+  optix_raytrace_geometry(task_base_address);
+  optix_raytrace_particles(task_base_address);
+  optix_raytrace_ocean(task_base_address);
+  optix_write_out_gbuffer_meta(task_base_address);
 }

@@ -8,7 +8,7 @@
 #include "kernel_args.h"
 #include "optix_bvh.h"
 
-#define PARTICLES_BLOCK_DIM 25
+#define PARTICLES_BLOCK_DIM 9
 
 LuminaryResult device_particles_handle_create(DeviceParticlesHandle** particles_handle) {
   __CHECK_NULL_ARGUMENT(particles_handle);
@@ -59,15 +59,15 @@ static LuminaryResult _device_particles_instances_create(
         instance.transform[0]  = 1.0f;
         instance.transform[1]  = 0.0f;
         instance.transform[2]  = 0.0f;
-        instance.transform[3]  = x;
+        instance.transform[3]  = (float) (x * PARTICLES_SUPER_TILE_DIM);
         instance.transform[4]  = 0.0f;
         instance.transform[5]  = 1.0f;
         instance.transform[6]  = 0.0f;
-        instance.transform[7]  = y;
+        instance.transform[7]  = (float) (y * PARTICLES_SUPER_TILE_DIM);
         instance.transform[8]  = 0.0f;
         instance.transform[9]  = 0.0f;
         instance.transform[10] = 1.0f;
-        instance.transform[11] = z;
+        instance.transform[11] = (float) (z * PARTICLES_SUPER_TILE_DIM);
 
         instances[instance_id++] = instance;
       }
@@ -95,7 +95,7 @@ LuminaryResult device_particles_handle_update(
     particles_handle->allocated_count = 0;
 
     if (count > 0) {
-      __FAILURE_HANDLE(device_malloc(&particles_handle->vertex_buffer, 4 * sizeof(float) * count));
+      __FAILURE_HANDLE(device_malloc(&particles_handle->vertex_buffer, 4 * sizeof(float) * count * PARTICLES_SUPER_TILE_COUNT));
 
       particles_handle->allocated_count = count;
     }
