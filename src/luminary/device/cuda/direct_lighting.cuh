@@ -198,7 +198,7 @@ LUMINARY_FUNCTION DeviceTaskDirectLightSun
 ////////////////////////////////////////////////////////////////////
 
 LUMINARY_FUNCTION bool direct_lighting_is_rain_hit(const DeviceTaskTrace& trace) {
-  return device.particles.type == LUMINARY_PARTICLE_TYPE_RAIN && PARTICLE_HIT_ID_CHECK(trace.handle.instance_id);
+  return device.particles.type == LUMINARY_PARTICLE_TYPE_RAIN && trace.handle.instance_id == HIT_TYPE_PARTICLE;
 }
 
 LUMINARY_FUNCTION bool direct_lighting_geometry_is_allowed(const uint32_t flags, const DeviceTaskTrace& trace) {
@@ -247,7 +247,7 @@ LUMINARY_FUNCTION bool direct_lighting_bsdf_is_allowed(const uint32_t flags, con
 
   allow_geometry_lighting &= LIGHTS_ARE_PRESENT == true;
   allow_geometry_lighting &= (flags & STATE_FLAG_VOLUME_SCATTERED) == 0;
-  allow_geometry_lighting &= particle_is_hit(trace.handle) == false;
+  allow_geometry_lighting &= trace.handle.instance_id != HIT_TYPE_PARTICLE;
 
   return allow_geometry_lighting;
 }

@@ -26,7 +26,7 @@ LUMINARY_KERNEL void particle_process_tasks() {
 
     task.origin = add_vector(task.origin, scale_vector(task.ray, trace.depth));
 
-    const MaterialContextParticle ctx = particle_get_context(task, flags, medium, trace.handle.instance_id);
+    const MaterialContextParticle ctx = particle_get_context(task, flags, medium, trace.handle.tri_id);
     const bool split_replay           = path_id_is_split_replay(task.path_id, flags);
 
     ////////////////////////////////////////////////////////////////////
@@ -127,14 +127,14 @@ LUMINARY_KERNEL void particle_process_tasks_debug() {
         result = splat_color(__saturatef((1.0f / trace.depth) * 2.0f));
         break;
       case LUMINARY_SHADING_MODE_NORMAL: {
-        const MaterialContextParticle data = particle_get_context(task, throughput.flags, medium, trace.handle.instance_id);
+        const MaterialContextParticle data = particle_get_context(task, throughput.flags, medium, trace.handle.tri_id);
 
         const vec3 normal = data.normal;
 
         result = get_color(__saturatef(normal.x), __saturatef(normal.y), __saturatef(normal.z));
       } break;
       case LUMINARY_SHADING_MODE_IDENTIFICATION: {
-        const uint32_t v = random_uint32_t_base(0x55555555, trace.handle.instance_id);
+        const uint32_t v = random_uint32_t_base(0x55555555, trace.handle.tri_id);
 
         const uint16_t r = v & 0x7ff;
         const uint16_t g = (v >> 10) & 0x7ff;

@@ -7,10 +7,6 @@
 #include "random.cuh"
 #include "utils.cuh"
 
-LUMINARY_FUNCTION bool particle_is_hit(const TriangleHandle handle) {
-  return PARTICLE_HIT_ID_CHECK(handle.instance_id);
-}
-
 LUMINARY_FUNCTION vec3 particle_world_to_tile(const vec3 position, const PathID& path_id) {
   const float time         = random_1D_consistent(RANDOM_TARGET_CAMERA_TIME, path_id) * device.camera.exposure_time;
   const vec3 motion_offset = scale_vector(device.particles.velocity, time);
@@ -19,8 +15,8 @@ LUMINARY_FUNCTION vec3 particle_world_to_tile(const vec3 position, const PathID&
 }
 
 LUMINARY_FUNCTION MaterialContextParticle
-  particle_get_context(const DeviceTask task, const uint32_t flags, const DeviceTaskMediumStack& medium, const uint32_t instance_id) {
-  const float4 sphere = __ldg(device.ptrs.particle_spheres + (instance_id & HIT_TYPE_PARTICLE_MASK));
+  particle_get_context(const DeviceTask task, const uint32_t flags, const DeviceTaskMediumStack& medium, const uint32_t primitive_id) {
+  const float4 sphere = __ldg(device.ptrs.particle_spheres + primitive_id);
 
   const vec3 hit_tile = particle_world_to_tile(task.origin, task.path_id);
 
@@ -38,7 +34,7 @@ LUMINARY_FUNCTION MaterialContextParticle
   const uint16_t volume_id = medium_stack_volume_peek(medium, false);
 
   MaterialContextParticle ctx;
-  ctx.particle_id = instance_id;
+  ctx.particle_id = primitive_id;
   ctx.position    = task.origin;
   ctx.normal      = normal;
   ctx.V           = neg_vector(task.ray);

@@ -59,9 +59,6 @@ enum HitType : uint32_t {
   HIT_TYPE_PARTICLE          = 0xFFFFFFFCu,
   HIT_TYPE_LIGHT_BSDF_HINT   = 0xFFFFFFFBu,
   HIT_TYPE_REJECT            = 0xFFFFFFF0u,
-  HIT_TYPE_PARTICLE_MAX      = 0xeFFFFFFFu,
-  HIT_TYPE_PARTICLE_MIN      = 0x80000000u,
-  HIT_TYPE_PARTICLE_MASK     = 0x7FFFFFFFu,
   HIT_TYPE_TRIANGLE_ID_LIMIT = 0x7FFFFFFFu,
   HIT_TYPE_VOLUME_BASE       = 0xFFFE0000u,
   HIT_TYPE_VOLUME_MASK       = 0x0000FFFFu,
@@ -88,7 +85,6 @@ enum ShadingTaskIndex {
 
 #define VOLUME_HIT_ID_CHECK(X) (((X) >= HIT_TYPE_VOLUME_BASE) && ((X) <= HIT_TYPE_VOLUME_MAX))
 #define VOLUME_ID_TO_HIT_ID(X) (HIT_TYPE_VOLUME_BASE | (X))
-#define PARTICLE_HIT_ID_CHECK(X) (((X) <= HIT_TYPE_PARTICLE_MAX) && ((X) >= HIT_TYPE_PARTICLE_MIN))
 
 //
 // Usage documentation:
@@ -229,7 +225,7 @@ LUMINARY_FUNCTION ShadingTaskIndex shading_task_index_from_instance_id(const uin
   else if (VOLUME_HIT_ID_CHECK(instance_id)) {
     return SHADING_TASK_INDEX_VOLUME;
   }
-  else if (instance_id <= HIT_TYPE_PARTICLE_MAX) {
+  else if (instance_id == HIT_TYPE_PARTICLE) {
     return SHADING_TASK_INDEX_PARTICLE;
   }
   else if (instance_id == HIT_TYPE_SKY) {

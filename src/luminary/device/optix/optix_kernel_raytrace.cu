@@ -138,7 +138,7 @@ LUMINARY_FUNCTION void optix_raytrace_particles(const uint32_t task_base_address
   if (payload.instance_id == HIT_TYPE_REJECT)
     return;
 
-  const TriangleHandle handle = triangle_handle_get(HIT_TYPE_PARTICLE_MIN + payload.instance_id, 0);
+  const TriangleHandle handle = triangle_handle_get(HIT_TYPE_PARTICLE, payload.instance_id);
 
   task_trace_handle_store(task_base_address, handle);
   task_trace_depth_store(task_base_address, payload.depth);
