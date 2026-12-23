@@ -7,7 +7,7 @@
 #include "ris.cuh"
 #include "utils.cuh"
 
-#define LIGHT_TREE_NUM_OUTPUTS 8
+#define LIGHT_TREE_NUM_OUTPUTS 6
 #define LIGHT_TREE_INVALID_NODE 0xFFFFFF
 #define LIGHT_TREE_SELECTED_IS_LIGHT 0x80000000
 #define LIGHT_TREE_SELECTED_PTR_MASK LIGHT_TREE_INVALID_NODE
@@ -252,14 +252,6 @@ template <MaterialType TYPE>
 LUMINARY_FUNCTION LightTreeWork light_tree_traverse_prepass(const LightTreeContext<TYPE> tree_ctx, const PathID& path_id) {
   const DeviceLightTreeRootHeader header = load_light_tree_root();
 
-  RISAggregator ris_aggregator = ris_aggregator_init();
-
-  RISLane ris_lane[LIGHT_TREE_NUM_OUTPUTS];
-#pragma unroll
-  for (uint32_t lane_id = 0; lane_id < LIGHT_TREE_NUM_OUTPUTS; lane_id++) {
-    ris_lane[lane_id] = ris_lane_init(random_1D(MaterialContext<TYPE>::RANDOM_DL_GEO::TREE_PREPASS + lane_id, path_id));
-  }
-
   const vec3 base   = get_vector(bfloat_unpack(header.x), bfloat_unpack(header.y), bfloat_unpack(header.z));
   const vec3 exp    = get_vector(exp2f(header.exp_x), exp2f(header.exp_y), exp2f(header.exp_z));
   const float exp_v = exp2f(header.exp_std_dev);
@@ -272,56 +264,69 @@ LUMINARY_FUNCTION LightTreeWork light_tree_traverse_prepass(const LightTreeConte
 
   const vec3 rel_base = sub_vector(base, position);
 
-  static_assert(LIGHT_TREE_ROOT_MAX_CHILD_COUNT <= 256, "selected_packed stores 8-bit child IDs.");
-  uint32_t selected_packed[(LIGHT_TREE_NUM_OUTPUTS + 3) / 4] = {};
-
   LUMINARY_ASSUME(header.num_children <= LIGHT_TREE_ROOT_MAX_CHILD_COUNT);
 
   static_assert(
     sizeof(device.ptrs.light_tree_root_powers[0]) == 2,
     "The root sum is normalized based on the rel_power because we don't do it in the importance function.");
 
+  // Pass 1: Compute exact total weight without maintaining N parallel RIS lanes.
+  float sum_weight = 0.0f;
 #pragma nounroll
   for (uint32_t child_id = 0; child_id < header.num_children; child_id++) {
     const float target = light_tree_child_importance<TYPE>(tree_ctx, child_id, rel_base, exp, exp_v);
-    if (target <= 0.0f)
-      continue;
-
-    ris_aggregator.sum_weight += target;
-
-    RISSampleHandle ris_sample;
-    ris_sample.resampling_probability = target / ris_aggregator.sum_weight;
-    ris_sample.target                 = target;
-
-    ris_sample_handle_finalize(ris_sample);
-
-#pragma unroll
-    for (uint32_t lane_id = 0; lane_id < LIGHT_TREE_NUM_OUTPUTS; lane_id++) {
-      if (ris_lane_add_sample(ris_lane[lane_id], ris_sample)) {
-        const uint32_t word_idx = lane_id >> 2;
-        const uint32_t shift    = (lane_id & 3) * 8;
-        asm("bfi.b32 %0, %1, %0, %2, 8;" : "+r"(selected_packed[word_idx]) : "r"(child_id), "r"(shift));
-
-        _LIGHT_TREE_DEBUG_SELECT_CHILD_TOKEN(lane_id, child_id, target);
-      }
+    if (target > 0.0f) {
+      sum_weight += target;
     }
   }
 
   LightTreeWork work;
   const DeviceLightTreeRootHeader end_header = load_light_tree_root();
   if constexpr (TYPE == MATERIAL_GEOMETRY)
-    work.root_sum = ris_aggregator.sum_weight * (bfloat_unpack(end_header.power_normalization) / 0xFFFF);
+    work.root_sum = sum_weight * (bfloat_unpack(end_header.power_normalization) / 0xFFFF);
   else
     work.root_sum = 0.0f;
 
+  if (sum_weight <= 0.0f) {
 #pragma unroll
-  for (uint32_t lane_id = 0; lane_id < LIGHT_TREE_NUM_OUTPUTS; lane_id++) {
-    const uint32_t selected_id = (selected_packed[lane_id >> 2] >> ((lane_id & 3) * 8)) & 0xFFu;
-    const bool is_light        = selected_id < end_header.num_root_lights;
-    const uint32_t index       = (is_light) ? selected_id : selected_id - end_header.num_root_lights;
-    work.data[lane_id] = _light_tree_continuation_pack(index, ris_lane_get_sampling_prob(ris_lane[lane_id], ris_aggregator), is_light);
+    for (uint32_t lane_id = 0; lane_id < LIGHT_TREE_NUM_OUTPUTS; lane_id++) {
+      work.data[lane_id] = _light_tree_continuation_pack(0u, 0.0f, true);
+    }
+    return work;
+  }
 
-    _LIGHT_TREE_DEBUG_STORE_CONTINUATION_TOKEN(lane_id, work.data[lane_id]);
+  // Pass 2: Systematic stratified sampling along the root CDF using a single random offset.
+  const float inv_sum_weight = 1.0f / sum_weight;
+  const float step           = sum_weight * (1.0f / (float) LIGHT_TREE_NUM_OUTPUTS);
+  const float u              = random_1D(MaterialContext<TYPE>::RANDOM_DL_GEO::TREE_PREPASS, path_id);
+  float threshold            = u * step;
+  float running_sum          = 0.0f;
+  uint32_t next_lane         = 0u;
+
+#pragma nounroll
+  for (uint32_t child_id = 0; child_id < end_header.num_children && next_lane < LIGHT_TREE_NUM_OUTPUTS; child_id++) {
+    const float target = light_tree_child_importance<TYPE>(tree_ctx, child_id, rel_base, exp, exp_v);
+    if (target <= 0.0f)
+      continue;
+
+    running_sum += target;
+    if (running_sum >= threshold) {
+      const float prob                 = target * inv_sum_weight;
+      const bool is_light              = child_id < end_header.num_root_lights;
+      const uint32_t idx               = is_light ? child_id : (child_id - end_header.num_root_lights);
+      const LightTreeContinuation cont = _light_tree_continuation_pack(idx, prob, is_light);
+
+      while (next_lane < LIGHT_TREE_NUM_OUTPUTS && running_sum >= threshold) {
+        work.data[next_lane++] = cont;
+        threshold += step;
+      }
+    }
+  }
+
+  // Guard against floating-point rounding leaving the last lane unfilled.
+  while (next_lane < LIGHT_TREE_NUM_OUTPUTS) {
+    work.data[next_lane] = (next_lane > 0u) ? work.data[next_lane - 1u] : _light_tree_continuation_pack(0u, 0.0f, true);
+    next_lane++;
   }
 
   return work;

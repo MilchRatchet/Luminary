@@ -135,6 +135,12 @@ LUMINARY_FUNCTION LightBSDFSampleResult light_bsdf_get_sample(const MaterialCont
 }
 
 LUMINARY_FUNCTION float light_bsdf_get_probability(const MaterialContextGeometry& mat_ctx, const vec3 L) {
+  const float roughness                    = material_get_float<MATERIAL_GEOMETRY_PARAM_ROUGHNESS>(mat_ctx.params);
+  const float russian_roulette_probability = light_bsdf_get_russian_roulette_probability(roughness);
+
+  if (russian_roulette_probability == 0.0f)
+    return 0.0f;
+
   const Quaternion rotation_to_z = quaternion_rotation_to_z_canonical(mat_ctx.normal);
   const vec3 V_local             = normalize_vector(quaternion_apply(rotation_to_z, mat_ctx.V));
   const vec3 L_local             = normalize_vector(quaternion_apply(rotation_to_z, L));
@@ -143,12 +149,10 @@ LUMINARY_FUNCTION float light_bsdf_get_probability(const MaterialContextGeometry
   light_bsdf_get_technique_probabilities(mat_ctx.params, reflection_probability, refraction_probability);
 
   const BSDFRayContext ctx       = bsdf_evaluate_analyze(mat_ctx.params, get_vector(0.0f, 0.0f, 1.0f), V_local, L_local);
-  const float roughness          = material_get_float<MATERIAL_GEOMETRY_PARAM_ROUGHNESS>(mat_ctx.params);
   const float sampling_roughness = light_bsdf_get_sampling_roughness(roughness);
   float sampling_probability =
     light_bsdf_get_directional_pdf(mat_ctx.params, ctx, sampling_roughness, reflection_probability, refraction_probability);
 
-  const float russian_roulette_probability = light_bsdf_get_russian_roulette_probability(roughness);
   sampling_probability *= russian_roulette_probability;
 
   return sampling_probability;

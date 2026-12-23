@@ -98,17 +98,16 @@ LUMINARY_FUNCTION void light_evaluate_candidate(
   if (color_any(bsdf_weight) == false || color_any(light_color) == false)
     return;
 
-  const float mis_weight = mis_compute_weight_dl(ctx, ray, light, light_color, dist, solid_angle, tree_root_sum);
-  light_color            = scale_color(mul_color(light_color, bsdf_weight), mis_weight);
-  const float target     = color_importance(light_color);
-
+  const RGBF combined_color   = mul_color(light_color, bsdf_weight);
+  const float target          = color_importance(combined_color);
   const float sampling_weight = tree_sampling_weight * solid_angle;
 
   if (ris_reservoir_add_sample(reservoir, target, sampling_weight)) {
-    result.light_id    = light_id;
-    result.ray         = ray;
-    result.light_color = light_color;
-    result.dist        = dist;
+    const float mis_weight = mis_compute_weight_dl(ctx, ray, light, light_color, dist, solid_angle, tree_root_sum);
+    result.light_id        = light_id;
+    result.ray             = ray;
+    result.light_color     = scale_color(combined_color, mis_weight);
+    result.dist            = dist;
   }
 }
 
