@@ -29,10 +29,17 @@ extern "C" __global__ void __raygen__optix() {
   // the handle of the starting point so we must invalidate it.
   trace.handle = TRIANGLE_HANDLE_INVALID;
 
-  const VolumeType volume_type  = (VolumeType) medium_stack_volume_peek(medium, false);
+  const VolumeType volume_type = (VolumeType) medium_stack_volume_peek(medium, false);
+
+  if (volume_type == VOLUME_TYPE_NONE)
+    return;
+
   const VolumeDescriptor volume = volume_get_descriptor_preset(volume_type);
 
   MaterialContextVolume ctx = volume_get_context(task, flags, volume, trace.depth);
+
+  if (ctx.volume_type == VOLUME_TYPE_NONE)
+    return;
 
   const uint32_t direct_light_task_base_address =
     task_get_base_address<DeviceTaskDirectLight>(task_id, TASK_STATE_BUFFER_INDEX_DIRECT_LIGHT);

@@ -154,7 +154,7 @@ LUMINARY_FUNCTION float bridges_get_vertex_count_importance(const uint32_t verte
 
 LUMINARY_FUNCTION uint32_t bridges_sample_vertex_count(
   const VolumeDescriptor volume, const float light_dist, const uint32_t seed, const PathID& path_id, float& pdf) {
-  const float effective_dist = light_dist * volume.max_scattering;
+  const float effective_dist = light_dist * volume_get_extinction_scalar(volume);
 
   const float random         = random_1D(RANDOM_TARGET_LIGHT_GEO_BRIDGE_VERTEX_COUNT + seed, path_id);
   RISReservoir ris_reservoir = ris_reservoir_init(random);
@@ -402,47 +402,40 @@ LUMINARY_FUNCTION RGBF bridges_sample_apply_shadowing(
   bool bridge_is_valid = sample_is_valid;
   bridge_is_valid &= seed != 0xFFFFFFFF;
 
+  if (bridge_is_valid == false)
+    return splat_color(0.0f);
+
   ////////////////////////////////////////////////////////////////////
   // Get light sample
   ////////////////////////////////////////////////////////////////////
 
-  OptixTraceStatus trace_status = (bridge_is_valid) ? OPTIX_TRACE_STATUS_EXECUTE : OPTIX_TRACE_STATUS_ABORT;
-  vec3 light_vector             = get_vector(0.0f, 0.0f, 1.0f);
-  vec3 initial_vertex           = get_vector(0.0f, 0.0f, 0.0f);
-  TriangleHandle light_handle   = TRIANGLE_HANDLE_INVALID;
+  const TriangleHandle light_handle = device.ptrs.light_tree_tri_handle_map[direct_light_task.light_id];
 
-  if (bridge_is_valid) {
-    light_handle = device.ptrs.light_tree_tri_handle_map[direct_light_task.light_id];
+  const DeviceTransform light_transform = load_transform(light_handle.instance_id);
 
-    const DeviceTransform light_transform = load_transform(light_handle.instance_id);
+  uint3 light_uv_packed;
+  TriangleLight light = light_triangle_sample_init(light_handle, light_transform, light_uv_packed);
 
-    uint3 light_uv_packed;
-    TriangleLight light = light_triangle_sample_init(light_handle, light_transform, light_uv_packed);
+  const float2 random_light_point = random_2D(RANDOM_TARGET_LIGHT_GEO_BRIDGE_LIGHT_POINT + seed, path_id);
 
-    const float2 random_light_point = random_2D(RANDOM_TARGET_LIGHT_GEO_BRIDGE_LIGHT_POINT + seed, path_id);
+  const vec3 point_on_light = light_triangle_sample_bridges(light, random_light_point);
 
-    const vec3 point_on_light = light_triangle_sample_bridges(light, random_light_point);
+  RGBF initial_attenuation;
+  float initial_pdf;
+  const vec3 initial_vertex = bridges_sample_initial_vertex(ctx, point_on_light, path_id, seed, initial_attenuation, initial_pdf);
 
-    RGBF initial_attenuation;
-    float initial_pdf;
-    initial_vertex = bridges_sample_initial_vertex(ctx, point_on_light, path_id, seed, initial_attenuation, initial_pdf);
+  vec3 light_dir;
+  float area, light_dist;
+  light_triangle_sample_finalize_bridges(light, light_uv_packed, initial_vertex, point_on_light, light_dir, light_dist, area);
 
-    vec3 light_dir;
-    float area, light_dist;
-    light_triangle_sample_finalize_bridges(light, light_uv_packed, initial_vertex, point_on_light, light_dir, light_dist, area);
-
-    light_vector = scale_vector(light_dir, light_dist);
-  }
+  const vec3 light_vector = scale_vector(light_dir, light_dist);
 
   ////////////////////////////////////////////////////////////////////
   // Get sampled vertex count
   ////////////////////////////////////////////////////////////////////
 
-  uint32_t vertex_count = 1;
-  if (bridge_is_valid) {
-    float vertex_count_pdf;
-    vertex_count = bridges_sample_vertex_count(ctx.descriptor, get_length(light_vector), seed, path_id, vertex_count_pdf);
-  }
+  float vertex_count_pdf;
+  const uint32_t vertex_count = bridges_sample_vertex_count(ctx.descriptor, get_length(light_vector), seed, path_id, vertex_count_pdf);
 
   ////////////////////////////////////////////////////////////////////
   // Compute visibility of path
@@ -461,34 +454,33 @@ LUMINARY_FUNCTION RGBF bridges_sample_apply_shadowing(
   float initial_dist_random = random_1D(RANDOM_TARGET_LIGHT_GEO_BRIDGE_DISTANCE + seed * LIGHT_GEO_MAX_BRIDGE_LENGTH + 0, path_id);
   float dist                = -logf(fmaxf(initial_dist_random, eps)) * scale;
 
-  const RGBF shadow_vertex0 = optix_geometry_shadowing(current_vertex, current_direction, dist, light_handle, trace_status);
+  const RGBF shadow_vertex0 = optix_geometry_shadowing(current_vertex, current_direction, dist, light_handle, OPTIX_TRACE_STATUS_EXECUTE);
   shadow_term               = mul_color(shadow_term, shadow_vertex0);
 
-  for (uint32_t vertex_id = 1; vertex_id < BRIDGES_MAX_VERTEX_COUNT; vertex_id++) {
-    const bool vertex_is_valid = (vertex_id < vertex_count);
+  if (color_any(shadow_term) == false)
+    return splat_color(0.0f);
 
-    if (vertex_is_valid) {
-      current_vertex = add_vector(current_vertex, scale_vector(current_direction, dist));
+  for (uint32_t vertex_id = 1; vertex_id < vertex_count; vertex_id++) {
+    current_vertex = add_vector(current_vertex, scale_vector(current_direction, dist));
 
-      const float2 random_phase = random_2D(RANDOM_TARGET_LIGHT_GEO_BRIDGE_PHASE + seed * LIGHT_GEO_MAX_BRIDGE_LENGTH + vertex_id, path_id);
+    const float2 random_phase = random_2D(RANDOM_TARGET_LIGHT_GEO_BRIDGE_PHASE + seed * LIGHT_GEO_MAX_BRIDGE_LENGTH + vertex_id, path_id);
 
-      current_direction_sampled = bridges_phase_sample(current_direction_sampled, random_phase);
+    current_direction_sampled = bridges_phase_sample(current_direction_sampled, random_phase);
 
-      current_direction = quaternion16_apply(rotation, current_direction_sampled);
+    current_direction = quaternion16_apply(rotation, current_direction_sampled);
 
-      float dist_random = random_1D(RANDOM_TARGET_LIGHT_GEO_BRIDGE_DISTANCE + seed * LIGHT_GEO_MAX_BRIDGE_LENGTH + vertex_id, path_id);
+    const float dist_random = random_1D(RANDOM_TARGET_LIGHT_GEO_BRIDGE_DISTANCE + seed * LIGHT_GEO_MAX_BRIDGE_LENGTH + vertex_id, path_id);
 
-      dist = -logf(fmaxf(dist_random, eps)) * scale;
-    }
+    dist = -logf(fmaxf(dist_random, eps)) * scale;
 
-    // We always execute all shadow rays as Nvidia hardware prefers that over conditional branching.
-    const OptixTraceStatus trace_status_vertex = (vertex_is_valid) ? trace_status : OPTIX_TRACE_STATUS_OPTIONAL_UNUSED;
-
-    const RGBF shadow_vertex = optix_geometry_shadowing(current_vertex, current_direction, dist, light_handle, trace_status_vertex);
+    const RGBF shadow_vertex = optix_geometry_shadowing(current_vertex, current_direction, dist, light_handle, OPTIX_TRACE_STATUS_EXECUTE);
     shadow_term              = mul_color(shadow_term, shadow_vertex);
+
+    if (color_any(shadow_term) == false)
+      return splat_color(0.0f);
   }
 
-  return (bridge_is_valid) ? mul_color(direct_light_task.light_color, shadow_term) : splat_color(0.0f);
+  return mul_color(direct_light_task.light_color, shadow_term);
 }
 
 #endif /* OPTIX_KERNEL */

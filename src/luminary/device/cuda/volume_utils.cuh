@@ -9,6 +9,10 @@ LUMINARY_FUNCTION RGBF volume_get_transmittance(const VolumeDescriptor volume) {
   return add_color(volume.absorption, volume.scattering);
 }
 
+LUMINARY_FUNCTION float volume_get_extinction_scalar(const VolumeDescriptor volume) {
+  return color_importance(volume_get_transmittance(volume));
+}
+
 LUMINARY_FUNCTION VolumeDescriptor volume_get_descriptor_preset_fog() {
   VolumeDescriptor volume;
 
@@ -184,11 +188,12 @@ LUMINARY_FUNCTION VolumePath volume_compute_path(
  */
 LUMINARY_FUNCTION float volume_sample_intersection(
   const VolumeDescriptor volume, const float start, const float max_length, const float random) {
-  if (volume.max_scattering <= 0.0f || random == 0.0f)
+  const float extinction = volume_get_extinction_scalar(volume);
+  if (volume.max_scattering <= 0.0f || extinction <= 0.0f || random == 0.0f)
     return FLT_MAX;
 
   // [FonWKH17] Equation 15
-  const float t = (-logf(random)) / volume.max_scattering;
+  const float t = (-logf(random)) / extinction;
 
   if (t > max_length)
     return FLT_MAX;
@@ -197,32 +202,39 @@ LUMINARY_FUNCTION float volume_sample_intersection(
 }
 
 LUMINARY_FUNCTION float volume_sample_intersection_pdf(const VolumeDescriptor volume, const float start, const float t) {
-  return volume.max_scattering * expf(-volume.max_scattering * (t - start));
+  const float extinction = volume_get_extinction_scalar(volume);
+  return extinction * expf(-extinction * (t - start));
 }
 
 LUMINARY_FUNCTION float volume_sample_intersection_miss_probability(const VolumeDescriptor volume, const float depth) {
-  return expf(-volume.max_scattering * depth);
+  const float extinction = volume_get_extinction_scalar(volume);
+  return expf(-extinction * depth);
 }
 
 LUMINARY_FUNCTION float volume_sample_intersection_bounded(const VolumeDescriptor volume, const VolumePath path, const float random) {
-  if (volume.max_scattering <= 0.0f || path.length <= 0.0f)
+  const float extinction = volume_get_extinction_scalar(volume);
+  if (volume.max_scattering <= 0.0f || extinction <= 0.0f || path.length <= 0.0f)
     return path.start;
 
-  const float prob_hit_at_max = 1.0f - expf(-volume.max_scattering * path.length);
+  const float prob_hit_at_max = 1.0f - expf(-extinction * path.length);
+
+  if (prob_hit_at_max <= 0.0f)
+    return path.start + random * path.length;
 
   // [FonWKH17] Equation 15
-  const float t = -logf(1.0f - random * prob_hit_at_max) / volume.max_scattering;
+  const float t = -logf(1.0f - random * prob_hit_at_max) / extinction;
 
   return path.start + fminf(t, path.length);
 }
 
 LUMINARY_FUNCTION float volume_sample_intersection_bounded_pdf(const VolumeDescriptor volume, const VolumePath path, const float t) {
-  const float prob_hit_at_max = 1.0f - expf(-volume.max_scattering * path.length);
+  const float extinction      = volume_get_extinction_scalar(volume);
+  const float prob_hit_at_max = 1.0f - expf(-extinction * path.length);
 
   if (prob_hit_at_max <= 0.0f)
-    return 0.0f;
+    return (path.length > 0.0f) ? (1.0f / path.length) : 0.0f;
 
-  return volume.max_scattering * expf(-volume.max_scattering * (t - path.start)) / prob_hit_at_max;
+  return extinction * expf(-extinction * (t - path.start)) / prob_hit_at_max;
 }
 
 template <MaterialType TYPE>

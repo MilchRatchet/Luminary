@@ -205,7 +205,6 @@ LUMINARY_FUNCTION bool direct_lighting_geometry_is_allowed(const uint32_t flags,
   bool allow_geometry_lighting = true;
 
   allow_geometry_lighting &= LIGHTS_ARE_PRESENT == true;
-  allow_geometry_lighting &= (flags & STATE_FLAG_VOLUME_SCATTERED) == 0;
   allow_geometry_lighting &= trace.handle.instance_id != HIT_TYPE_OCEAN;
   allow_geometry_lighting &= direct_lighting_is_rain_hit(trace) == false;
 
@@ -246,7 +245,6 @@ LUMINARY_FUNCTION bool direct_lighting_bsdf_is_allowed(const uint32_t flags, con
   bool allow_geometry_lighting = true;
 
   allow_geometry_lighting &= LIGHTS_ARE_PRESENT == true;
-  allow_geometry_lighting &= (flags & STATE_FLAG_VOLUME_SCATTERED) == 0;
   allow_geometry_lighting &= trace.handle.instance_id != HIT_TYPE_PARTICLE;
 
   return allow_geometry_lighting;

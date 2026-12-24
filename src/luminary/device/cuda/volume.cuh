@@ -44,11 +44,17 @@ LUMINARY_KERNEL void volume_process_inscattering() {
 
     const VolumeType volume_type = VolumeType(medium_stack_volume_peek(medium, false));
 
+    if (volume_type == VOLUME_TYPE_NONE)
+      continue;
+
     const VolumeDescriptor volume = volume_get_descriptor_preset(volume_type);
 
     const DeviceTaskTrace trace = task_trace_load(task_base_address);
 
     MaterialContextVolume ctx = volume_get_context(task, task_flags_load(task_base_address), volume, trace.depth);
+
+    if (ctx.volume_type == VOLUME_TYPE_NONE)
+      continue;
 
     ////////////////////////////////////////////////////////////////////
     // Direct Lighting Geometry
@@ -256,6 +262,14 @@ LUMINARY_KERNEL void volume_process_tasks() {
 
     new_state |= STATE_FLAG_VOLUME_SCATTERED;
 
+    RGBF bounce_record = record_unpack(throughput.record);
+    if (russian_roulette_apply(task.path_id, flags, bounce_record) == false)
+      continue;
+
+    const float bounce_scale = path_id_get_bounce_scale(flags);
+    if (bounce_scale < 1.0f)
+      bounce_record = scale_color(bounce_record, bounce_scale);
+
     const uint32_t dst_task_base_address = task_get_base_address(trace_count++, TASK_STATE_BUFFER_INDEX_PRESORT);
 
     DeviceTask bounce_task;
@@ -267,9 +281,7 @@ LUMINARY_KERNEL void volume_process_tasks() {
     task_store(dst_task_base_address, bounce_task);
     DeviceTaskThroughput bounce_throughput = throughput;
     bounce_throughput.flags                = new_state;
-    const float bounce_scale               = path_id_get_bounce_scale(flags);
-    if (bounce_scale < 1.0f)
-      bounce_throughput.record = record_pack(scale_color(record_unpack(throughput.record), bounce_scale));
+    bounce_throughput.record               = record_pack(bounce_record);
     task_throughput_store(dst_task_base_address, bounce_throughput);
     task_medium_store(dst_task_base_address, medium);
     task_result_set_live(throughput.results_index, 1);
