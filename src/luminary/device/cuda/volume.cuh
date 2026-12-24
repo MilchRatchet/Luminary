@@ -140,9 +140,11 @@ LUMINARY_KERNEL void volume_process_events() {
       float volume_intersection_probability = 1.0f;
 
       // Geometry hits can cause bright highlights that are still visible through thick dense volume,
-      // we bound the intersection probability to bound the variance in this case.
+      // we bound the intersection probability to bound the variance in this case while avoiding
+      // wasting half of all camera rays on occluded geometry in optically thick fog.
       if (((flags & STATE_FLAG_DELTA_PATH) != 0) && (handle.instance_id != HIT_TYPE_PARTICLE)) {
-        volume_intersection_probability = 0.5f;
+        const float miss_prob           = volume_sample_intersection_miss_probability(volume, path.length);
+        volume_intersection_probability = clampf(1.0f - miss_prob, 0.5f, 0.9f);
       }
 
       // Turn off multiscattering for ocean volume

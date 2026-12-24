@@ -249,9 +249,12 @@ LUMINARY_FUNCTION RGBF bridges_sample_bridge(
   const RGBF log_scattering = ctx.descriptor.log_scattering;
   const RGBF transmittance  = volume_get_transmittance(ctx.descriptor);
 
+  const uint32_t scatter_count = vertex_count - 1;
+
   RGBF path_weight = get_color(
-    expf(vertex_count * log_scattering.r - sum_dist * transmittance.r), expf(vertex_count * log_scattering.g - sum_dist * transmittance.g),
-    expf(vertex_count * log_scattering.b - sum_dist * transmittance.b));
+    expf(scatter_count * log_scattering.r - sum_dist * transmittance.r),
+    expf(scatter_count * log_scattering.g - sum_dist * transmittance.g),
+    expf(scatter_count * log_scattering.b - sum_dist * transmittance.b));
 
   const float log_path_pdf = bridges_log_factorial(vertex_count) - vertex_count * logf(sum_dist);
 
@@ -291,7 +294,6 @@ LUMINARY_FUNCTION vec3 bridges_sample_initial_vertex(
   }
 
   const float t = volume_sample_intersection_bounded(ctx.descriptor, new_path, random_intersection);
-
   pdf *= volume_sample_intersection_bounded_pdf(ctx.descriptor, new_path, t);
 
   const RGBF volume_transmittance = volume_get_transmittance(ctx.descriptor);
