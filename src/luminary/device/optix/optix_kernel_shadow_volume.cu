@@ -82,6 +82,55 @@ extern "C" __global__ void __raygen__optix() {
   }
 
   ////////////////////////////////////////////////////////////////////
+  // Sky-Ambient NEE
+  ////////////////////////////////////////////////////////////////////
+
+  if (ctx.volume_type == VOLUME_TYPE_FOG && device.sky.mode != LUMINARY_SKY_MODE_DEFAULT && color_any(initial_vertex_weight)) {
+    constexpr float INV_TWO_PI   = 1.0f / (2.0f * PI);
+    constexpr float HEM_PROB     = 0.5f;
+    const float r_choice         = random_1D(RANDOM_TARGET_VOLUME_SKY_NEE_CHOICE, task.path_id);
+    const float2 r_dir           = random_2D(RANDOM_TARGET_VOLUME_SKY_NEE_DIR, task.path_id);
+    const JendersieEonParams eon = jendersie_eon_phase_parameters(device.fog.droplet_diameter);
+
+    vec3 dir_sky;
+    if (r_choice < HEM_PROB) {
+      const float cos_theta = r_dir.x;
+      const float sin_theta = sqrtf(fmaxf(0.0f, 1.0f - cos_theta * cos_theta));
+      const float phi       = 2.0f * PI * r_dir.y;
+      float sin_phi, cos_phi;
+      sincosf(phi, &sin_phi, &cos_phi);
+      dir_sky = get_vector(sin_theta * cos_phi, cos_theta, sin_theta * sin_phi);
+    }
+    else {
+      const float r_phase = (r_choice - HEM_PROB) * (1.0f / (1.0f - HEM_PROB));
+      dir_sky             = jendersie_eon_phase_sample(neg_vector(ctx.V), device.fog.droplet_diameter, r_dir, r_phase);
+    }
+
+    const float phase_eval = jendersie_eon_phase_function(-dot_product(ctx.V, dir_sky), eon);
+    const float hem_pdf    = (dir_sky.y >= 0.0f) ? INV_TWO_PI : 0.0f;
+    const float mix_pdf    = HEM_PROB * hem_pdf + (1.0f - HEM_PROB) * phase_eval;
+
+    if (mix_pdf > 0.0f) {
+      ShadowTraceTask sky_task;
+      sky_task.trace_status = OPTIX_TRACE_STATUS_EXECUTE;
+      sky_task.origin       = task.origin;
+      sky_task.ray          = dir_sky;
+      sky_task.limit        = FLT_MAX;
+      sky_task.target_light = TRIANGLE_HANDLE_INVALID;
+
+      const RGBF sky_vis   = shadow_evaluate_sun(sky_task);
+      const RGBF sky_color = sky_color_no_compute(task.origin, dir_sky, flags & ~STATE_FLAG_CAMERA_DIRECTION);
+
+      const VolumePath sky_path = volume_compute_path(ctx.descriptor, task.origin, dir_sky, FLT_MAX);
+      const RGBF sky_trans =
+        (sky_path.start >= 0.0f) ? volume_integrate_transmittance_precomputed(ctx.descriptor, sky_path.length) : splat_color(1.0f);
+
+      const RGBF contrib = scale_color(mul_color(sky_color, mul_color(sky_trans, sky_vis)), phase_eval / mix_pdf);
+      accumulated_light  = add_color(accumulated_light, mul_color(initial_vertex_weight, contrib));
+    }
+  }
+
+  ////////////////////////////////////////////////////////////////////
   // Store Result
   ////////////////////////////////////////////////////////////////////
 

@@ -123,7 +123,13 @@ LUMINARY_KERNEL void volume_process_events() {
       VolumePath path = volume_compute_path(volume, task.origin, task.ray, depth, true);
 
       const TaskFlags flags = throughput.flags;
-      bool sky_fast_path    = true;
+
+      const bool skip_sky_escape = (handle.instance_id == HIT_TYPE_SKY) && (volume.type == VOLUME_TYPE_FOG)
+                                   && (device.sky.mode != LUMINARY_SKY_MODE_DEFAULT) && ((flags & STATE_FLAG_VOLUME_SCATTERED) != 0);
+      if (skip_sky_escape) {
+        handle.instance_id = HIT_TYPE_INVALID;
+      }
+      bool sky_fast_path = true;
       sky_fast_path &= handle.instance_id == HIT_TYPE_SKY;
       sky_fast_path &= device.sky.mode != LUMINARY_SKY_MODE_DEFAULT;
 
@@ -255,6 +261,7 @@ LUMINARY_KERNEL void volume_process_tasks() {
     MaterialContextVolume ctx = volume_get_context(task, flags, volume, 0.0f);
 
     const BSDFSampleInfo<MATERIAL_VOLUME> bounce_info = bsdf_sample<MaterialContextVolume::RANDOM_GI>(ctx, task.path_id);
+    const vec3 bounce_dir                             = bounce_info.ray;
 
     uint32_t new_state = flags;
 
@@ -276,7 +283,7 @@ LUMINARY_KERNEL void volume_process_tasks() {
 
     DeviceTask bounce_task;
     bounce_task.origin  = ctx.position;
-    bounce_task.ray     = bounce_info.ray;
+    bounce_task.ray     = bounce_dir;
     bounce_task.path_id = task.path_id;
     path_id_increment_depth(bounce_task.path_id);
 

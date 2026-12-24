@@ -34,6 +34,8 @@ enum RandomTarget : uint16_t {
   RANDOM_ALLOCATE(BSDF_RESAMPLING, 1, RANDOM_SET_BSDF_COUNT)                                            //
   RANDOM_ALLOCATE(BSDF_OPACITY, 1, RANDOM_SET_BSDF_COUNT)                                               //
   RANDOM_ALLOCATE(VOLUME_INTERSECTION, 1, 1)                                                            //
+  RANDOM_ALLOCATE(VOLUME_SKY_NEE_CHOICE, 1, 1)                                                          //
+  RANDOM_ALLOCATE(VOLUME_SKY_NEE_DIR, 1, 1)                                                             //
   RANDOM_ALLOCATE(RUSSIAN_ROULETTE, 1, 1)                                                               //
   RANDOM_ALLOCATE(CAMERA_JITTER, 1, 1)                                                                  //
   RANDOM_ALLOCATE(CAMERA_TIME, 1, 1)                                                                    //
