@@ -490,20 +490,16 @@ static LuminaryResult _device_manager_handle_scene_updates_queue_work(DeviceMana
     }
 
     AdaptiveSamplerSetupInfo setup_info;
-    setup_info.enabled             = scene->settings.adaptive_sampling_settings.enable;
-    setup_info.use_error_threshold = scene->settings.adaptive_sampling_settings.use_error_threshold;
-    setup_info.error_threshold     = scene->settings.adaptive_sampling_settings.error_threshold;
-    setup_info.max_sampling_rate   = scene->settings.adaptive_sampling_settings.max_sampling_rate;
-    setup_info.avg_sampling_rate   = scene->settings.adaptive_sampling_settings.avg_sampling_rate;
-    setup_info.update_interval     = scene->settings.adaptive_sampling_settings.update_interval;
+    setup_info.enabled         = scene->settings.adaptive_sampling_settings.enable;
+    setup_info.error_threshold = scene->settings.adaptive_sampling_settings.error_threshold;
+    setup_info.update_interval = scene->settings.adaptive_sampling_settings.update_interval;
 
     __FAILURE_HANDLE_CRITICAL(device_get_internal_resolution(main_device, &setup_info.width, &setup_info.height));
     __FAILURE_HANDLE_CRITICAL(device_get_internal_render_resolution(main_device, &setup_info.render_width, &setup_info.render_height));
 
     __FAILURE_HANDLE_CRITICAL(adaptive_sampler_setup(device_manager->adaptive_sampler, &setup_info));
 
-    uint32_t num_initial_samples =
-      (scene->settings.adaptive_sampling_settings.enable) ? scene->settings.adaptive_sampling_settings.update_interval : 4;
+    uint32_t num_initial_samples = 4;
 
     // Main device always computes the first samples
     __FAILURE_HANDLE_CRITICAL(device_setup_undersampling(main_device, &scene->settings));
@@ -511,12 +507,10 @@ static LuminaryResult _device_manager_handle_scene_updates_queue_work(DeviceMana
       device_manager->adaptive_sampler, &main_device->context->renderer->sample_allocation, num_initial_samples));
 
     DeviceRendererQueueArgs render_args;
-    render_args.max_depth                = min(scene->settings.max_ray_depth, PATH_ID_DEPTH_MASK);
-    render_args.enable_adaptive_sampling = scene->settings.adaptive_sampling_settings.enable;
-    render_args.enable_error_threshold =
-      scene->settings.adaptive_sampling_settings.enable && scene->settings.adaptive_sampling_settings.use_error_threshold;
+    render_args.max_depth                         = min(scene->settings.max_ray_depth, PATH_ID_DEPTH_MASK);
+    render_args.enable_adaptive_sampling          = scene->settings.adaptive_sampling_settings.enable;
+    render_args.enable_error_threshold            = scene->settings.adaptive_sampling_settings.enable;
     render_args.error_threshold                   = scene->settings.adaptive_sampling_settings.error_threshold;
-    render_args.max_sampling_rate                 = scene->settings.adaptive_sampling_settings.max_sampling_rate;
     render_args.render_clouds                     = scene->cloud.active && scene->sky.mode == LUMINARY_SKY_MODE_DEFAULT;
     render_args.render_inscattering               = scene->sky.aerial_perspective && scene->sky.mode != LUMINARY_SKY_MODE_CONSTANT_COLOR;
     render_args.render_ocean                      = scene->ocean.active;

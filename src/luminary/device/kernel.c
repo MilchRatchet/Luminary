@@ -10,8 +10,7 @@ struct CUDAKernelConfig {
 } typedef CUDAKernelConfig;
 
 static const CUDAKernelConfig cuda_kernel_configs[CUDA_KERNEL_TYPE_COUNT] = {
-  [CUDA_KERNEL_TYPE_TASKS_CREATE]                   = {.name = "tasks_create", .param_size = 0},
-  [CUDA_KERNEL_TYPE_TASKS_CREATE_ADAPTIVE_SAMPLING] = {.name = "tasks_create_adaptive_sampling", .param_size = 0},
+  [CUDA_KERNEL_TYPE_TASKS_CREATE] = {.name = "tasks_create", .param_size = 0},
   [CUDA_KERNEL_TYPE_TASKS_CREATE_ERROR_THRESHOLD] =
     {.name = "tasks_create_error_threshold", .param_size = sizeof(KernelArgsTasksCreateErrorThreshold)},
   [CUDA_KERNEL_TYPE_TASKS_SORT]                   = {.name = "tasks_sort", .param_size = 0},
@@ -79,19 +78,6 @@ static const CUDAKernelConfig cuda_kernel_configs[CUDA_KERNEL_TYPE_COUNT] = {
     {.name = "mipmap_generate_level_3D_RGBAF", .param_size = sizeof(KernelArgsMipmapGenerateLevel3DRGBAF)},
   [CUDA_KERNEL_TYPE_MIPMAP_GENERATE_LEVEL_2D_RGBAF] =
     {.name = "mipmap_generate_level_2D_RGBAF", .param_size = sizeof(KernelArgsMipmapGenerateLevel2DRGBAF)},
-  [CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_BLOCK_REDUCE_VARIANCE] =
-    {.name = "adaptive_sampling_block_reduce_variance", .param_size = sizeof(KernelArgsAdaptiveSamplingBlockReduceVariance)},
-  [CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_INFLATE_VARIANCE] =
-    {.name = "adaptive_sampling_inflate_variance", .param_size = sizeof(KernelArgsAdaptiveSamplingInflateVariance)},
-  [CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_DEFLATE_AND_SUM_VARIANCE] =
-    {.name = "adaptive_sampling_deflate_and_sum_variance", .param_size = sizeof(KernelArgsAdaptiveSamplingDeflateAndSumVariance)},
-  [CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_STAGE_SAMPLE_COUNTS] =
-    {.name = "adaptive_sampling_compute_stage_sample_counts", .param_size = sizeof(KernelArgsAdaptiveSamplingComputeStageSampleCounts)},
-  [CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_STAGE_TOTAL_TASK_COUNTS] =
-    {.name       = "adaptive_sampling_compute_stage_total_task_counts",
-     .param_size = sizeof(KernelArgsAdaptiveSamplingComputeStageTotalTaskCounts)},
-  [CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_TASKS_PER_BLOCK] =
-    {.name = "adaptive_sampling_compute_tasks_per_block", .param_size = sizeof(KernelArgsAdaptiveSamplingComputeTasksPerBlock)},
   [CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_BLOCK_SUM] =
     {.name = "adaptive_sampling_compute_block_sum", .param_size = sizeof(KernelArgsAdaptiveSamplingComputeBlockSum)},
   [CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_PREFIX_SUM] =

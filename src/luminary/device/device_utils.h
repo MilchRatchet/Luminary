@@ -28,9 +28,9 @@
 #define MINIMUM_TASKS_PER_THREAD (RECOMMENDED_TASKS_PER_THREAD >> 1)
 #define MAXIMUM_TASKS_PER_THREAD (RECOMMENDED_TASKS_PER_THREAD << 1)
 
-// If this is changed, the warp-based filter in adaptive_sampling_compute_stage_sample_counts must be adapted.
-#define ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG 2
-#define ADAPTIVE_SAMPLING_BLOCK_SIZE_MASK ((1u << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) - 1)
+// Adaptive sampling operates on individual pixels (1x1) in final frame rendering mode.
+#define ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG 0
+#define ADAPTIVE_SAMPLING_BLOCK_SIZE_MASK 0u
 #define ADAPTIVE_SAMPLING_STAGE_INVALID 0xFF
 #define ADAPTIVE_SAMPLING_MAX_SAMPLING_RATE 256
 #define ADAPTIVE_SAMPLING_ERROR_THRESHOLD_MAX_PASS_SAMPLES 65536u
@@ -491,7 +491,6 @@ struct DevicePointers {
   float* LUM_RESTRICT frame_output[FRAME_CHANNEL_COUNT];
   GBufferMetaData* LUM_RESTRICT gbuffer_meta;
   // DeviceAdaptiveSampler
-  uint32_t* LUM_RESTRICT stage_sample_counts;
   uint32_t* LUM_RESTRICT adaptive_sampling_block_task_offsets;
   uint32_t* LUM_RESTRICT adaptive_sampling_subtile_block_index;
   uint32_t* LUM_RESTRICT adaptive_sampling_block_sample_counts;

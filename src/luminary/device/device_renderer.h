@@ -24,7 +24,6 @@ struct DeviceRendererQueueArgs {
   uint32_t adaptive_sampling_update_interval;
   bool enable_error_threshold;
   float error_threshold;
-  uint32_t max_sampling_rate;
   ShadingMode shading_mode;
   AdaptiveSampler* shared_sampler;
 } typedef DeviceRendererQueueArgs;

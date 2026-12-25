@@ -7,22 +7,13 @@
 struct Device typedef Device;
 struct DeviceRenderer typedef DeviceRenderer;
 
-struct DeviceAdaptiveSamplerBufferSizes {
-  size_t stage_sample_counts_size;
-  size_t stage_total_task_counts_size;
-  size_t variance_buffer_size;
-} typedef DeviceAdaptiveSamplerBufferSizes;
-
 struct AdaptiveSamplerSetupInfo {
   bool enabled;
-  bool use_error_threshold;
   float error_threshold;
   uint32_t width;
   uint32_t height;
   uint32_t render_width;
   uint32_t render_height;
-  uint32_t max_sampling_rate;
-  uint32_t avg_sampling_rate;
   uint32_t update_interval;
 } typedef AdaptiveSamplerSetupInfo;
 
@@ -31,33 +22,11 @@ struct AdaptiveSampler {
   uint32_t height;
   uint32_t render_width;
   uint32_t render_height;
-  size_t allocated_stage_sample_counts_size;
-  size_t allocated_variance_buffer_size;
-  uint8_t queued_stage_build;
   DeviceSampleAllocation allocator;
-  STAGING uint32_t* stage_sample_counts;
-  STAGING uint32_t* stage_total_task_counts;
-  DEVICE uint32_t* stage_total_task_counts_buffer;
-  DEVICE float* variance_buffer;
-  DEVICE float* variance_sum_buffer;
 
-  struct OptixDenoiser_t* optix_denoiser;
-  void* denoiser_state;
-  void* denoiser_scratch;
-  void* optix_denoiser_input_buffer;
-  void* optix_denoiser_output_buffer;
-  size_t allocated_denoiser_state_size;
-  size_t allocated_denoiser_scratch_size;
-  size_t allocated_optix_denoiser_io_buffer_size;
-  uint32_t denoiser_setup_width;
-  uint32_t denoiser_setup_height;
-
-  uint32_t max_sampling_rate;
-  uint32_t avg_sampling_rate;
   uint32_t update_interval;
-  bool use_error_threshold;
+  bool enabled;
   float error_threshold;
-  CUevent stage_build_event;
 
   Mutex* error_threshold_mutex;
   uint32_t error_threshold_hilbert_dim;
@@ -75,7 +44,6 @@ struct AdaptiveSampler {
 } typedef AdaptiveSampler;
 
 LuminaryResult adaptive_sampler_create(AdaptiveSampler** sampler);
-LuminaryResult adaptive_sampler_get_buffer_sizes(AdaptiveSampler* sampler, DeviceAdaptiveSamplerBufferSizes* sizes);
 LuminaryResult adaptive_sampler_setup(AdaptiveSampler* sampler, const AdaptiveSamplerSetupInfo* info);
 LuminaryResult adaptive_sampler_allocate_sample(AdaptiveSampler* sampler, DeviceSampleAllocation* allocation, uint32_t num_samples);
 LuminaryResult adaptive_sampler_reset_error_threshold(AdaptiveSampler* sampler);
@@ -94,12 +62,10 @@ LuminaryResult adaptive_sampler_get_error_threshold_progress(
 LuminaryResult adaptive_sampler_mark_error_threshold_device_flushed(
   AdaptiveSampler* sampler, uint32_t device_index, bool* main_finished_and_all_flushed);
 LuminaryResult adaptive_sampler_error_threshold_all_flushed(AdaptiveSampler* sampler, bool* all_flushed);
-DEVICE_CTX_FUNC LuminaryResult adaptive_sampler_compute_next_stage(AdaptiveSampler* sampler, Device* device, uint8_t stage_id);
 DEVICE_CTX_FUNC LuminaryResult adaptive_sampler_unload(AdaptiveSampler* sampler);
 LuminaryResult adaptive_sampler_destroy(AdaptiveSampler** sampler);
 
 struct DeviceAdaptiveSamplerDeviceBufferPtrs {
-  CUdeviceptr stage_sample_counts;
   CUdeviceptr adaptive_sampling_block_task_offsets;
   CUdeviceptr adaptive_sampling_subtile_block_index;
   CUdeviceptr adaptive_sampling_block_sample_counts;
@@ -114,8 +80,6 @@ struct DeviceAdaptiveSampler {
   uint32_t height;
   uint32_t render_width;
   uint32_t render_height;
-  uint8_t allocated_stage_id;
-  DEVICE uint32_t* stage_sample_counts;
   uint32_t num_prefix_mips;
   DEVICE uint32_t** stage_prefix_mips;
   uint32_t num_allocated_subtiles;
@@ -145,8 +109,6 @@ DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_update(
   DeviceAdaptiveSampler* sampler, Device* device, AdaptiveSampler* shared_sampler, bool* buffers_have_changed);
 DEVICE_CTX_FUNC LuminaryResult
   device_adaptive_sampler_get_device_buffer_ptrs(DeviceAdaptiveSampler* sampler, DeviceAdaptiveSamplerDeviceBufferPtrs* ptrs);
-DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_ensure_stage(
-  DeviceAdaptiveSampler* sampler, Device* device, DeviceRenderer* renderer, AdaptiveSampler* shared_sampler, bool* buffers_have_changed);
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_reset_error_threshold(DeviceAdaptiveSampler* sampler, CUstream stream);
 DEVICE_CTX_FUNC LuminaryResult device_adaptive_sampler_sync_block_devices(
   DeviceAdaptiveSampler* sampler, AdaptiveSampler* shared_sampler, Device* device, CUstream stream);

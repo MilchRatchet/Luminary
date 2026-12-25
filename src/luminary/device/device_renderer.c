@@ -176,35 +176,6 @@ static LuminaryResult _device_renderer_queue_optix_kernel(DeviceRenderer* render
   return LUMINARY_SUCCESS;
 }
 
-static LuminaryResult _device_renderer_queue_adaptive_sampling_update(
-  DeviceRenderer* renderer, Device* device, DeviceRenderCallbackData* callback_data) {
-  __CHECK_NULL_ARGUMENT(renderer);
-  __CHECK_NULL_ARGUMENT(device);
-
-  // Only main device can compute adaptive sampling counts
-  if (device->is_main_device == false)
-    return LUMINARY_SUCCESS;
-
-  if (renderer->args.enable_adaptive_sampling == false || renderer->args.enable_error_threshold)
-    return LUMINARY_SUCCESS;
-
-  const uint32_t stage_id = renderer->sample_allocation.stage_id;
-
-  // We have reached the last stage, there is nothing left to do.
-  if (stage_id >= ADAPTIVE_SAMPLER_NUM_STAGES)
-    return LUMINARY_SUCCESS;
-
-  const uint32_t samples_this_stage = renderer->executed_aggregate_sample_counts[stage_id];
-  const uint32_t samples_to_update  = renderer->args.adaptive_sampling_update_interval << stage_id;
-
-  if (samples_this_stage < samples_to_update)
-    return LUMINARY_SUCCESS;
-
-  callback_data->adaptive_sampling_build_stage_id = stage_id + 1;
-
-  return LUMINARY_SUCCESS;
-}
-
 static bool _device_renderer_is_first_sample(const DeviceRenderer* renderer) {
   for (uint32_t stage_id = 0; stage_id <= ADAPTIVE_SAMPLER_NUM_STAGES; stage_id++) {
     if (renderer->executed_aggregate_sample_counts[stage_id] != 0)
@@ -389,10 +360,9 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
   DeviceRenderCallbackData* shared_callback_data = renderer->callback_data + (renderer->callback_id & DEVICE_RENDERER_TIMING_EVENTS_MASK);
 
   if (starts_sample) {
-    shared_callback_data->common                           = renderer->common_callback_data;
-    shared_callback_data->render_id                        = renderer->render_id;
-    shared_callback_data->render_event_id                  = renderer->event_id;
-    shared_callback_data->adaptive_sampling_build_stage_id = ADAPTIVE_SAMPLING_STAGE_INVALID;
+    shared_callback_data->common          = renderer->common_callback_data;
+    shared_callback_data->render_id       = renderer->render_id;
+    shared_callback_data->render_event_id = renderer->event_id;
 #ifdef DEVICE_RENDERER_DO_PER_KERNEL_TIMING
     for (uint32_t kernel_id = 0; kernel_id < DEVICE_RENDERER_TIMED_KERNEL_TYPES; kernel_id++) {
       DeviceRendererKernelTimer* timer = renderer->kernel_times[event_id].kernels + kernel_id;
@@ -432,8 +402,6 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
   const uint32_t pass_id = renderer->pass_id;
   const bool single_pass = debug_pass || renderer->args.max_depth == 0;
   if (renderer->work_pending_valid && *renderer->work_pending == 0) {
-    __FAILURE_HANDLE(_device_renderer_queue_adaptive_sampling_update(renderer, device, shared_callback_data));
-
     const bool is_last_undersampling_iteration =
       undersampling_stage == 1 && (device->undersampling_state & UNDERSAMPLING_ITERATION_MASK) == 0;
     if (
@@ -550,9 +518,7 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
         kernel_execute_with_args(device->cuda_kernels[CUDA_KERNEL_TYPE_TASKS_CREATE_ERROR_THRESHOLD], &task_args, renderer->stream));
     }
     else {
-      const CUDAKernelType create_tasks =
-        renderer->sample_allocation.stage_id > 0 ? CUDA_KERNEL_TYPE_TASKS_CREATE_ADAPTIVE_SAMPLING : CUDA_KERNEL_TYPE_TASKS_CREATE;
-      __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, create_tasks));
+      __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, CUDA_KERNEL_TYPE_TASKS_CREATE));
     }
   }
 

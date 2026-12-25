@@ -430,22 +430,11 @@ static void _window_entity_properties_renderer_settings_action(
   update_data |= _window_entity_properties_add_checkbox(data, "Enable", &settings.adaptive_sampling_settings.enable);
 
   if (settings.adaptive_sampling_settings.enable) {
-    update_data |= _window_entity_properties_add_checkbox(
-      data, "Final Frame Rendering", &settings.adaptive_sampling_settings.use_error_threshold);
-    if (settings.adaptive_sampling_settings.use_error_threshold) {
-      update_data |= _window_entity_properties_add_slider(
-        data, "Error Threshold", &settings.adaptive_sampling_settings.error_threshold, ELEMENT_SLIDER_DATA_TYPE_FLOAT, 0.0f, 1.0f, 0.001f);
-    }
-    else {
-      update_data |= _window_entity_properties_add_slider(
-        data, "Max. Sampling Rate", &settings.adaptive_sampling_settings.max_sampling_rate, ELEMENT_SLIDER_DATA_TYPE_UINT, 1.0f, 256.0f,
-        1.0f);
-      update_data |= _window_entity_properties_add_slider(
-        data, "Avg. Sampling Rate", &settings.adaptive_sampling_settings.avg_sampling_rate, ELEMENT_SLIDER_DATA_TYPE_UINT, 1.0f, 128.0f,
-        1.0f);
-    }
     update_data |= _window_entity_properties_add_slider(
-      data, "Update Interval", &settings.adaptive_sampling_settings.update_interval, ELEMENT_SLIDER_DATA_TYPE_UINT, 4.0f, 255.0f, 1.0f);
+      data, "Error Threshold", &settings.adaptive_sampling_settings.error_threshold, ELEMENT_SLIDER_DATA_TYPE_FLOAT, 0.0f, 1.0f, 0.001f);
+    update_data |= _window_entity_properties_add_slider(
+      data, "Minimum Sample Count", &settings.adaptive_sampling_settings.update_interval, ELEMENT_SLIDER_DATA_TYPE_UINT, 4.0f, 4096.0f,
+      1.0f);
     update_data |= _window_entity_properties_add_dropdown(
       data, "Output Mode", LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_COUNT, (char**) luminary_strings_adaptive_sampling_output_mode,
       &adaptive_sampling_output_mode);

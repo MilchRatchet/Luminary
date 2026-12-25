@@ -1220,9 +1220,7 @@ LuminaryResult device_setup_undersampling(Device* device, const RendererSettings
   __FAILURE_HANDLE(device_output_get_recurring_enabled(device->context->output, &recurring_enabled));
 
   uint32_t undersampling;
-  if (
-    settings->region_width >= 1.0f && settings->region_height >= 1.0f
-    && (settings->adaptive_sampling_settings.enable && settings->adaptive_sampling_settings.use_error_threshold) == false) {
+  if (settings->region_width >= 1.0f && settings->region_height >= 1.0f && settings->adaptive_sampling_settings.enable == false) {
     undersampling = settings->undersampling;
   }
   else {
@@ -1240,23 +1238,6 @@ LuminaryResult device_setup_undersampling(Device* device, const RendererSettings
     device->undersampling_state |= 0b11 & UNDERSAMPLING_ITERATION_MASK;
     device->undersampling_state |= (undersampling << 2) & UNDERSAMPLING_STAGE_MASK;
   }
-
-  return LUMINARY_SUCCESS;
-}
-
-LuminaryResult device_build_adaptive_sampling_stage(Device* device, AdaptiveSampler* sampler, uint8_t stage_id) {
-  __CHECK_NULL_ARGUMENT(device);
-  __CHECK_NULL_ARGUMENT(sampler);
-
-  DEVICE_ASSERT_AVAILABLE
-
-  CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
-
-  __DEBUG_ASSERT(device->is_main_device);
-
-  __FAILURE_HANDLE(adaptive_sampler_compute_next_stage(sampler, device, stage_id));
-
-  CUDA_FAILURE_HANDLE(cuCtxPopCurrent(&device->cuda_ctx));
 
   return LUMINARY_SUCCESS;
 }
@@ -1289,7 +1270,6 @@ LuminaryResult device_update_adaptive_sampling(Device* device, AdaptiveSampler* 
     DeviceAdaptiveSamplerDeviceBufferPtrs ptrs;
     __FAILURE_HANDLE(device_adaptive_sampler_get_device_buffer_ptrs(device->adaptive_sampler, &ptrs));
 
-    DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.stage_sample_counts, ptrs.stage_sample_counts);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_block_task_offsets, ptrs.adaptive_sampling_block_task_offsets);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_subtile_block_index, ptrs.adaptive_sampling_subtile_block_index);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_block_sample_counts, ptrs.adaptive_sampling_block_sample_counts);
@@ -1467,16 +1447,6 @@ LuminaryResult device_finish_render_iteration(Device* device, AdaptiveSampler* s
 
   CUDA_FAILURE_HANDLE(cuCtxPushCurrent(device->cuda_ctx));
 
-  if (device->is_main_device) {
-    const uint8_t target_stage_id = (callback_data->adaptive_sampling_build_stage_id != ADAPTIVE_SAMPLING_STAGE_INVALID)
-                                      ? callback_data->adaptive_sampling_build_stage_id
-                                      : sampler->queued_stage_build;
-
-    if (target_stage_id != ADAPTIVE_SAMPLING_STAGE_INVALID) {
-      __FAILURE_HANDLE(adaptive_sampler_compute_next_stage(sampler, device, target_stage_id));
-    }
-  }
-
   uint32_t new_undersampling_state;
   __FAILURE_HANDLE(_device_update_get_next_undersampling_state(device, &new_undersampling_state));
 
@@ -1493,15 +1463,6 @@ LuminaryResult device_finish_render_iteration(Device* device, AdaptiveSampler* s
   }
 
   __FAILURE_HANDLE(device_renderer_allocate_sample(device->context->renderer, sampler));
-
-  bool buffers_have_changed;
-  __FAILURE_HANDLE(
-    device_adaptive_sampler_ensure_stage(device->adaptive_sampler, device, device->context->renderer, sampler, &buffers_have_changed));
-
-  if (buffers_have_changed) {
-    CUdeviceptr adaptive_sampling_subtile_block_index_ptr = DEVICE_CUPTR(device->adaptive_sampler->subtile_last_blocks);
-    DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_subtile_block_index, adaptive_sampling_subtile_block_index_ptr);
-  }
 
   device->undersampling_state = new_undersampling_state;
 

@@ -969,13 +969,10 @@ LuminaryResult lum_builtin_settings_convert(const LumBuiltinSettings* settings, 
   dst_settings->geometry_emission_scale    = settings->geometry_emission_scale;
   dst_settings->first_hit_split_count      = settings->first_hit_split_count;
 
-  dst_settings->adaptive_sampling_settings.enable              = settings->adaptive_sampling_settings.enable;
-  dst_settings->adaptive_sampling_settings.max_sampling_rate   = settings->adaptive_sampling_settings.max_sampling_rate;
-  dst_settings->adaptive_sampling_settings.avg_sampling_rate   = settings->adaptive_sampling_settings.avg_sampling_rate;
-  dst_settings->adaptive_sampling_settings.update_interval     = settings->adaptive_sampling_settings.update_interval;
-  dst_settings->adaptive_sampling_settings.output_mode         = settings->adaptive_sampling_settings.output_mode;
-  dst_settings->adaptive_sampling_settings.use_error_threshold = settings->adaptive_sampling_settings.use_error_threshold;
-  dst_settings->adaptive_sampling_settings.error_threshold     = settings->adaptive_sampling_settings.error_threshold;
+  dst_settings->adaptive_sampling_settings.enable          = settings->adaptive_sampling_settings.enable;
+  dst_settings->adaptive_sampling_settings.update_interval = settings->adaptive_sampling_settings.update_interval;
+  dst_settings->adaptive_sampling_settings.output_mode     = settings->adaptive_sampling_settings.output_mode;
+  dst_settings->adaptive_sampling_settings.error_threshold = settings->adaptive_sampling_settings.error_threshold;
 
   return LUMINARY_SUCCESS;
 }
@@ -1297,13 +1294,10 @@ LuminaryResult lum_builtin_settings_serialize(const LuminaryRendererSettings* se
   dst_settings->geometry_emission_scale    = settings->geometry_emission_scale;
   dst_settings->first_hit_split_count      = settings->first_hit_split_count;
 
-  dst_settings->adaptive_sampling_settings.enable              = settings->adaptive_sampling_settings.enable;
-  dst_settings->adaptive_sampling_settings.max_sampling_rate   = settings->adaptive_sampling_settings.max_sampling_rate;
-  dst_settings->adaptive_sampling_settings.avg_sampling_rate   = settings->adaptive_sampling_settings.avg_sampling_rate;
-  dst_settings->adaptive_sampling_settings.update_interval     = settings->adaptive_sampling_settings.update_interval;
-  dst_settings->adaptive_sampling_settings.output_mode         = settings->adaptive_sampling_settings.output_mode;
-  dst_settings->adaptive_sampling_settings.use_error_threshold = settings->adaptive_sampling_settings.use_error_threshold;
-  dst_settings->adaptive_sampling_settings.error_threshold     = settings->adaptive_sampling_settings.error_threshold;
+  dst_settings->adaptive_sampling_settings.enable          = settings->adaptive_sampling_settings.enable;
+  dst_settings->adaptive_sampling_settings.update_interval = settings->adaptive_sampling_settings.update_interval;
+  dst_settings->adaptive_sampling_settings.output_mode     = settings->adaptive_sampling_settings.output_mode;
+  dst_settings->adaptive_sampling_settings.error_threshold = settings->adaptive_sampling_settings.error_threshold;
 
   return LUMINARY_SUCCESS;
 }

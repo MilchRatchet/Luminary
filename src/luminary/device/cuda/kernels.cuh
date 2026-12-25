@@ -101,181 +101,7 @@ LUMINARY_KERNEL void tasks_create() {
     // Sample ID
     ////////////////////////////////////////////////////////////////////
 
-    const uint32_t sample_id = adapative_sampling_get_sample_offset<true>(x, y);
-
-    // Skip rays that are beyond the valid sample range. They would just be duplicates of already computed samples.
-    if (sample_id >= MAX_NUM_GLOBAL_SAMPLES)
-      continue;
-
-    DeviceTask task;
-    task.path_id = path_id_get(x, y, sample_id);
-
-    CameraSampleResult camera_result = camera_sample(task.path_id);
-
-    const bool ray_is_valid = color_any(camera_result.weight);
-
-    // Skip rays that haven't managed to leave the camera. During the first sample we need to write out a 0 result though.
-    if (sample_id != 0 && ray_is_valid == false)
-      continue;
-
-    const uint32_t thread_result_id         = __ffs(free_results) - 1;
-    const uint32_t task_result_base_address = task_get_base_address<DeviceTaskResult>(thread_result_id, TASK_STATE_BUFFER_INDEX_RESULT);
-    free_results &= free_results - 1;
-    queue.occupied_results |= 1u << thread_result_id;
-    device.ptrs.task_result_live[task_result_base_address] = 0;
-
-    ////////////////////////////////////////////////////////////////////
-    // Task Result
-    ////////////////////////////////////////////////////////////////////
-
-    const uint32_t index = path_id_get_pixel_index(task.path_id);
-
-    DeviceTaskResult result;
-
-    result.color = splat_color(0.0f);
-    result.index = index;
-
-    task_result_store(task_result_base_address, result);
-
-    // We have written out a 0 result, we can now safely skip this ray if it is not valid.
-    if (ray_is_valid == false)
-      continue;
-
-    const uint32_t thread_task_id = task_count++;
-
-    ////////////////////////////////////////////////////////////////////
-    // Task
-    ////////////////////////////////////////////////////////////////////
-
-    task.origin = camera_result.origin;
-    task.ray    = camera_result.ray;
-
-    const float ambient_ior = bsdf_refraction_index_ambient(task.origin, task.ray);
-
-    const uint32_t task_base_address = task_get_base_address(thread_task_id, TASK_STATE_BUFFER_INDEX_PRESORT);
-
-    task_store(task_base_address, task);
-
-    ////////////////////////////////////////////////////////////////////
-    // Task Trace Result
-    ////////////////////////////////////////////////////////////////////
-
-    // Trace result does not need to be initialized
-
-    ////////////////////////////////////////////////////////////////////
-    // Task Throughput
-    ////////////////////////////////////////////////////////////////////
-
-    DeviceTaskThroughput throughput;
-
-    throughput.record        = record_pack(camera_result.weight);
-    throughput.results_index = task_result_base_address;
-    throughput.flags         = STATE_FLAG_DELTA_PATH | STATE_FLAG_CAMERA_DIRECTION
-                               | ((device.settings.first_hit_split_count_minus_one != 0) ? STATE_FLAG_SPLIT_ALLOWED : 0u);
-
-    task_throughput_store(task_base_address, throughput);
-
-    ////////////////////////////////////////////////////////////////////
-    // Task Medium Stack
-    ////////////////////////////////////////////////////////////////////
-
-    DeviceTaskMediumStack medium = {};
-
-    medium_stack_ior_modify(medium, ambient_ior, true);
-
-    if (device.fog.active) {
-      medium_stack_volume_modify(medium, VOLUME_TYPE_FOG, true);
-    }
-
-    if (device.ocean.active) {
-      const bool camera_is_underwater = ocean_is_underwater(task.origin);
-
-      if (camera_is_underwater)
-        medium_stack_volume_modify(medium, VOLUME_TYPE_OCEAN, true);
-    }
-
-    task_medium_store(task_base_address, medium);
-  }
-
-  if (queue.next_task == task_end)
-    queue.next_task = UINT32_MAX;
-
-  device.ptrs.trace_counts[THREAD_ID] = task_count;
-  device.ptrs.task_queues[THREAD_ID]  = queue;
-}
-
-LUMINARY_KERNEL void tasks_create_adaptive_sampling() {
-  HANDLE_DEVICE_ABORT();
-
-  DeviceTaskQueue queue = device.ptrs.task_queues[THREAD_ID];
-  if (queue.next_task == UINT32_MAX || queue.pending_splits != 0)
-    return;
-
-  uint32_t task_count = device.ptrs.trace_counts[THREAD_ID];
-
-  const uint32_t adaptive_sampling_width =
-    (device.settings.window_width + (1u << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) - 1) >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG;
-
-  const uint32_t num_threads       = NUM_THREADS;
-  const uint32_t capacity          = device.config.num_tasks_per_thread;
-  const uint32_t tasks_per_tile    = capacity * num_threads;
-  const uint32_t tasks_per_subtile = (tasks_per_tile + WARP_SIZE - 1) >> WARP_SIZE_LOG;
-  const uint32_t amount            = device.state.sample_allocation.upper_bound_tasks_per_sample;
-  const uint32_t task_end          = amount > THREAD_ID ? amount - THREAD_ID : 0;
-  uint32_t free_results            = (UINT32_MAX >> (32 - capacity)) & ~queue.occupied_results;
-
-  for (; queue.next_task < task_end && task_count < capacity && free_results != 0;
-       queue.next_task += min(num_threads, task_end - queue.next_task)) {
-    HANDLE_DEVICE_ABORT();
-
-    const uint32_t task_id = queue.next_task + THREAD_ID;
-    ////////////////////////////////////////////////////////////////////
-    // Adaptive Sampling Block
-    ////////////////////////////////////////////////////////////////////
-    const uint32_t subtile_id = task_id / tasks_per_subtile;
-
-    const uint32_t adaptive_sampling_block_start = (subtile_id > 0) ? device.ptrs.adaptive_sampling_subtile_block_index[subtile_id - 1] : 0;
-    const uint32_t adaptive_sampling_block_end   = device.ptrs.adaptive_sampling_subtile_block_index[subtile_id];
-
-    uint32_t task_base_id;
-    const uint32_t adaptive_sampling_block =
-      adaptive_sampling_find_block(task_id, adaptive_sampling_block_start, adaptive_sampling_block_end, task_base_id);
-
-    const uint32_t local_task_id = task_id - task_base_id;
-
-    const uint32_t stage_sample_counts = device.ptrs.stage_sample_counts[adaptive_sampling_block];
-    const uint32_t tasks_per_pixel =
-      adaptive_sampling_get_stage_sample_count(stage_sample_counts, device.state.sample_allocation.stage_id - 1);
-
-    const uint32_t local_pixel_id  = local_task_id / tasks_per_pixel;
-    const uint32_t local_sample_id = local_task_id % tasks_per_pixel;
-
-    const uint32_t local_x = local_pixel_id & ADAPTIVE_SAMPLING_BLOCK_SIZE_MASK;
-    const uint32_t local_y = local_pixel_id >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG;
-
-    const uint32_t block_y = adaptive_sampling_block / adaptive_sampling_width;
-    const uint32_t block_x = adaptive_sampling_block - block_y * adaptive_sampling_width;
-
-    uint16_t x = (uint16_t) ((block_x << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + local_x);
-    uint16_t y = (uint16_t) ((block_y << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + local_y);
-
-    x += device.settings.window_x;
-    y += device.settings.window_y;
-
-    if (x >= device.settings.width || y >= device.settings.height)
-      continue;
-
-    if (x < device.settings.window_x || x >= device.settings.window_x + device.settings.window_width)
-      continue;
-
-    if (y < device.settings.window_y || y >= device.settings.window_y + device.settings.window_height)
-      continue;
-
-    ////////////////////////////////////////////////////////////////////
-    // Sample ID
-    ////////////////////////////////////////////////////////////////////
-
-    const uint32_t sample_id = adapative_sampling_get_sample_offset<false>(x, y) + local_sample_id;
+    const uint32_t sample_id = adaptive_sampling_get_sample_offset();
 
     // Skip rays that are beyond the valid sample range. They would just be duplicates of already computed samples.
     if (sample_id >= MAX_NUM_GLOBAL_SAMPLES)
@@ -408,25 +234,18 @@ LUMINARY_KERNEL void tasks_create_error_threshold(const KernelArgsTasksCreateErr
     uint32_t task_base_id;
     const uint32_t slot = adaptive_sampling_find_block(task_id, block_search_start, block_search_end, task_base_id);
 
-    const uint32_t local_task_id   = task_id - task_base_id;
+    const uint32_t local_sample_id = task_id - task_base_id;
     const uint32_t global_block    = __ldg(device.ptrs.adaptive_sampling_slot_block_ids + slot);
-    const uint32_t tasks_per_pixel = __ldg(device.ptrs.adaptive_sampling_chunk_block_sample_counts + slot);
     const uint32_t sample_offset   = __ldg(device.ptrs.adaptive_sampling_chunk_block_sample_offsets + slot);
 
-    if (global_block == UINT32_MAX || tasks_per_pixel == 0)
+    if (global_block == UINT32_MAX)
       continue;
-
-    const uint32_t local_pixel_id  = local_task_id / tasks_per_pixel;
-    const uint32_t local_sample_id = local_task_id - local_pixel_id * tasks_per_pixel;
-
-    const uint32_t local_x = local_pixel_id & ADAPTIVE_SAMPLING_BLOCK_SIZE_MASK;
-    const uint32_t local_y = local_pixel_id >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG;
 
     const uint32_t block_y = global_block / args.block_grid_width;
     const uint32_t block_x = global_block - block_y * args.block_grid_width;
 
-    const uint16_t x = (uint16_t) ((block_x << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + local_x + device.settings.window_x);
-    const uint16_t y = (uint16_t) ((block_y << ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + local_y + device.settings.window_y);
+    const uint16_t x = (uint16_t) (block_x + device.settings.window_x);
+    const uint16_t y = (uint16_t) (block_y + device.settings.window_y);
 
     if (x >= device.settings.width || y >= device.settings.height)
       continue;
@@ -877,35 +696,6 @@ LUMINARY_KERNEL void convert_RGBF_to_ARGB8(const KernelArgsConvertRGBFToARGB8 ar
       }
     }
 
-    if (device.settings.use_error_threshold != 0 && undersampling_stage == 0) {
-      const uint32_t internal_x =
-        scaled_output ? min((x * device.settings.width) / args.width, device.settings.width - 1) : (x << device.settings.supersampling);
-      const uint32_t internal_y =
-        scaled_output ? min((y * device.settings.height) / args.height, device.settings.height - 1) : (y << device.settings.supersampling);
-      if (
-        (internal_x - device.settings.window_x) < device.settings.window_width
-        && (internal_y - device.settings.window_y) < device.settings.window_height) {
-        const uint32_t block_id  = adaptive_sampling_get_block_index(internal_x, internal_y);
-        const uint32_t raw_count = __ldg(device.ptrs.adaptive_sampling_block_sample_counts + block_id);
-        if ((raw_count & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) == 0) {
-          const uint8_t color_slot = __ldg(device.ptrs.adaptive_sampling_block_device_ids + block_id);
-          ARGB8 converted_pixel;
-          if (color_slot != ADAPTIVE_SAMPLING_BLOCK_DEVICE_INVALID) {
-            converted_pixel = adaptive_sampling_get_device_color(color_slot);
-          }
-          else {
-            converted_pixel.a = 0xFF;
-            converted_pixel.r = 0x00;
-            converted_pixel.g = 0x00;
-            converted_pixel.b = 0x00;
-          }
-          args.dst[x + y * args.width] = converted_pixel;
-          id += blockDim.x * gridDim.x;
-          continue;
-        }
-      }
-    }
-
     RGBF pixel;
     if (scaled_output) {
       const float sx = x * scale_x;
@@ -1040,27 +830,6 @@ LUMINARY_KERNEL void buffer_merge_error_threshold(const KernelArgsBufferMergeErr
   if (local_idx >= args.num_elements)
     return;
 
-  const uint32_t pixel_idx = args.element_offset + local_idx;
-  const uint32_t y         = pixel_idx / device.settings.width;
-  const uint32_t x         = pixel_idx - y * device.settings.width;
-  const uint32_t rel_y     = y - device.settings.window_y;
-  const uint32_t rel_x     = x - device.settings.window_x;
-
-  // Fast path: 4 consecutive pixels aligned inside a single 4x4 block and fully inside the render window.
-  if (
-    local_idx + 4 <= args.num_elements && rel_y < device.settings.window_height && (rel_x + 3) < device.settings.window_width
-    && (rel_x & ADAPTIVE_SAMPLING_BLOCK_SIZE_MASK) == 0 && x + 3 < device.settings.width) {
-    const uint32_t block_id =
-      (rel_x >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + (rel_y >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) * args.block_grid_width;
-
-    if ((__ldg(args.src_block_sample_counts + block_id) & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) != 0) {
-      const float4 src_data = __ldcs((const float4*) (args.src + local_idx));
-      __stwt((float4*) (args.dst + local_idx), src_data);
-    }
-
-    return;
-  }
-
   const uint32_t end_idx = min(local_idx + 4, args.num_elements);
   for (; local_idx < end_idx; local_idx++) {
     const uint32_t p_idx = args.element_offset + local_idx;
@@ -1071,8 +840,7 @@ LUMINARY_KERNEL void buffer_merge_error_threshold(const KernelArgsBufferMergeErr
     if (p_rx >= device.settings.window_width || p_ry >= device.settings.window_height)
       continue;
 
-    const uint32_t block_id =
-      (p_rx >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) + (p_ry >> ADAPTIVE_SAMPLING_BLOCK_SIZE_LOG) * args.block_grid_width;
+    const uint32_t block_id = p_rx + p_ry * args.block_grid_width;
 
     if ((__ldg(args.src_block_sample_counts + block_id) & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) != 0) {
       __stwt(args.dst + local_idx, __ldcs(args.src + local_idx));

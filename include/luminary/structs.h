@@ -56,11 +56,8 @@ LUMINARY_API enum LuminaryAdaptiveSamplingOutputMode {
 
 struct LuminaryAdaptiveSamplingSettings {
   bool enable;
-  uint32_t max_sampling_rate;
-  uint32_t avg_sampling_rate;
   uint32_t update_interval;
   LuminaryAdaptiveSamplingOutputMode output_mode;
-  bool use_error_threshold;
   float error_threshold;
 } typedef LuminaryAdaptiveSamplingSettings;
 

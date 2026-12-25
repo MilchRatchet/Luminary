@@ -136,12 +136,12 @@ LUMINARY_FUNCTION void accumulation_generate_result_impl(DeviceOutputPixel* snap
     }
     else {
       if (use_error_threshold) {
-        const uint32_t raw_count = __ldg(device.ptrs.adaptive_sampling_block_sample_counts + adaptive_sampling_get_block_index(x, y));
+        const uint32_t raw_count = __ldg(device.ptrs.adaptive_sampling_block_sample_counts + window_index);
         pixel.sample_count =
           ((raw_count & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) != 0) ? (raw_count & ADAPTIVE_SAMPLING_BLOCK_SAMPLE_COUNT_MASK) : 0u;
       }
       else {
-        pixel.sample_count = adaptive_sampling_get_sample_count(x, y);
+        pixel.sample_count = adaptive_sampling_get_sample_count();
       }
 
       if (pixel.sample_count > 0) {
@@ -158,7 +158,7 @@ LUMINARY_FUNCTION void accumulation_generate_result_impl(DeviceOutputPixel* snap
       }
 
       if (CAPTURE || mode == LUMINARY_ADAPTIVE_SAMPLING_OUTPUT_MODE_SAMPLE_DISTRIBUTION) {
-        pixel.tasks_per_pixel = use_error_threshold ? pixel.sample_count : adaptive_sampling_get_current_tasks_per_pixel(x, y);
+        pixel.tasks_per_pixel = pixel.sample_count;
       }
 
       if constexpr (CAPTURE)
@@ -210,14 +210,14 @@ LUMINARY_FUNCTION void accumulation_generate_result_impl(DeviceOutputPixel* snap
               else {
                 uint32_t neighbour_samples;
                 if (use_error_threshold) {
-                  const uint32_t raw_neighbour =
-                    __ldg(device.ptrs.adaptive_sampling_block_sample_counts + adaptive_sampling_get_block_index(xi, yi));
-                  neighbour_samples = ((raw_neighbour & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) != 0)
-                                        ? (raw_neighbour & ADAPTIVE_SAMPLING_BLOCK_SAMPLE_COUNT_MASK)
-                                        : 0u;
+                  const uint32_t neighbour_window_index = (xi - offset_x) + (yi - offset_y) * width;
+                  const uint32_t raw_neighbour          = __ldg(device.ptrs.adaptive_sampling_block_sample_counts + neighbour_window_index);
+                  neighbour_samples                     = ((raw_neighbour & ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT) != 0)
+                                                            ? (raw_neighbour & ADAPTIVE_SAMPLING_BLOCK_SAMPLE_COUNT_MASK)
+                                                            : 0u;
                 }
                 else {
-                  neighbour_samples = adaptive_sampling_get_sample_count(xi, yi);
+                  neighbour_samples = adaptive_sampling_get_sample_count();
                 }
                 if (neighbour_samples == 0)
                   continue;

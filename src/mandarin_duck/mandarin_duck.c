@@ -126,12 +126,11 @@ void mandarin_duck_create(MandarinDuck** _duck, MandarinDuckCreateInfo info) {
       LUM_FAILURE_HANDLE(luminary_host_get_settings(duck->host, &settings));
       if (duck->cli_use_final_frame) {
         // Force final frame rendering mode when neither --samples nor --benchmark is specified.
-        settings.adaptive_sampling_settings.enable              = true;
-        settings.adaptive_sampling_settings.use_error_threshold = true;
+        settings.adaptive_sampling_settings.enable = true;
       }
       else {
-        // Benchmark and fixed-sample CLI outputs require full-frame renders rather than progressive error-threshold chunks.
-        settings.adaptive_sampling_settings.use_error_threshold = false;
+        // Benchmark and fixed-sample CLI outputs require full-frame renders rather than adaptive sampling chunks.
+        settings.adaptive_sampling_settings.enable = false;
       }
       if (info.initial_window_width > 0)
         settings.width = info.initial_window_width;

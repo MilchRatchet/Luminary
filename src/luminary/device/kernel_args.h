@@ -236,47 +236,6 @@ struct KernelArgsMipmapGenerateLevel2DRGBAF {
   uint16_t height;
 } typedef KernelArgsMipmapGenerateLevel2DRGBAF;
 
-struct KernelArgsAdaptiveSamplingBlockReduceVariance {
-  uint32_t num_adaptive_sampling_blocks;
-  float* dst_block_variance;
-  uint32_t width;
-  uint32_t current_stage_id;
-} typedef KernelArgsAdaptiveSamplingBlockReduceVariance;
-
-struct KernelArgsAdaptiveSamplingInflateVariance {
-  float* src_block_variance;
-  float4* dst_inflated_variance;
-  uint32_t count;
-} typedef KernelArgsAdaptiveSamplingInflateVariance;
-
-struct KernelArgsAdaptiveSamplingDeflateAndSumVariance {
-  float4* src_inflated_variance;
-  float* dst_filtered_variance;
-  float* dst_sum_variance;
-  uint32_t count;
-} typedef KernelArgsAdaptiveSamplingDeflateAndSumVariance;
-
-struct KernelArgsAdaptiveSamplingComputeStageSampleCounts {
-  float* src_block_variance;
-  float* src_sum_variance;
-  uint32_t num_adaptive_sampling_blocks;
-  uint32_t current_stage_id;
-  uint32_t max_sampling_rate;
-  uint32_t avg_sampling_rate;
-} typedef KernelArgsAdaptiveSamplingComputeStageSampleCounts;
-
-struct KernelArgsAdaptiveSamplingComputeStageTotalTaskCounts {
-  uint32_t num_adaptive_sampling_blocks;
-  uint8_t stage_id;
-  uint32_t* dst;
-} typedef KernelArgsAdaptiveSamplingComputeStageTotalTaskCounts;
-
-struct KernelArgsAdaptiveSamplingComputeTasksPerBlock {
-  uint32_t num_adaptive_sampling_blocks;
-  uint8_t stage_id;
-  uint32_t* dst;
-} typedef KernelArgsAdaptiveSamplingComputeTasksPerBlock;
-
 struct KernelArgsAdaptiveSamplingComputeBlockSum {
   uint32_t* thread_prefix_sum;
   uint32_t* warp_prefix_sum;
