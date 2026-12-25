@@ -132,7 +132,7 @@ static LuminaryResult _device_get_properties(DeviceProperties* props, Device* de
   props->max_threads_per_sm = (uint32_t) max_threads_per_sm;
 
   const uint32_t max_actual_blocks_per_sm = min(props->max_blocks_per_sm, props->max_threads_per_sm / MAX_THREADS_PER_BLOCK);
-  props->optimal_block_count              = max_actual_blocks_per_sm * props->sm_count * 4;
+  props->optimal_block_count              = max_actual_blocks_per_sm * props->sm_count;
 
   CUDA_FAILURE_HANDLE(cuDeviceGetName(props->name, 256, device->cuda_device));
 

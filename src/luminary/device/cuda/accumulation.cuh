@@ -94,9 +94,12 @@ LUMINARY_FUNCTION void accumulation_collect_finished_paths() {
   }
 
   device.ptrs.task_queues[THREAD_ID].occupied_results = surviving_results;
-  const bool work_pending                             = __syncthreads_or(surviving_results != 0 || queue.next_task != UINT32_MAX);
-  if (threadIdx.x == 0 && work_pending)
-    atomicOr(device.ptrs.task_work_pending, 1u);
+  const bool has_surviving                            = __syncthreads_or(surviving_results != 0u);
+  const bool has_unspawned                            = __syncthreads_or(queue.next_task != UINT32_MAX);
+  if (threadIdx.x == 0 && (has_surviving || has_unspawned)) {
+    const uint32_t flags = (has_surviving ? 1u : 0u) | (has_unspawned ? 2u : 0u);
+    atomicOr(device.ptrs.task_work_pending, flags);
+  }
 }
 
 LUMINARY_KERNEL void accumulation_collect_results() {

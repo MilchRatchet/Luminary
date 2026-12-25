@@ -323,11 +323,7 @@ LUMINARY_FUNCTION void task_split_enqueue(
 }
 
 LUMINARY_FUNCTION void task_result_set_live(const uint32_t results_index, const uint32_t live) {
-  uint32_t* address = device.ptrs.task_result_live + results_index;
-  if (device.settings.first_hit_split_count_minus_one != 0)
-    atomicExch(address, live);
-  else
-    *address = live;
+  __stcs(device.ptrs.task_result_live + results_index, live);
 }
 
 // DeviceTaskDirectLight

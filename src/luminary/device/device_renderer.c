@@ -19,7 +19,7 @@ static LuminaryResult _device_renderer_create(DeviceRenderer** renderer, Device*
   CUDA_FAILURE_HANDLE(cuEventCreate(&(*renderer)->abort_flag_uploaded, CU_EVENT_DISABLE_TIMING));
   CUDA_FAILURE_HANDLE(cuEventCreate(&(*renderer)->abort_complete, CU_EVENT_DISABLE_TIMING));
   __FAILURE_HANDLE(device_malloc_staging(&(*renderer)->work_pending, sizeof(uint32_t), DEVICE_MEMORY_STAGING_FLAG_NONE));
-  __FAILURE_HANDLE(device_malloc_staging(&(*renderer)->resident_task_count, sizeof(uint32_t), DEVICE_MEMORY_STAGING_FLAG_NONE));
+  __FAILURE_HANDLE(device_malloc_staging(&(*renderer)->resident_task_count, sizeof(uint32_t) * 3, DEVICE_MEMORY_STAGING_FLAG_NONE));
 
   for (uint32_t event_id = 0; event_id < DEVICE_RENDERER_TIMING_EVENTS_COUNT; event_id++) {
     __FAILURE_HANDLE(cuEventCreate(&(*renderer)->time_start[event_id], 0));
@@ -154,7 +154,8 @@ static LuminaryResult _device_renderer_queue_cuda_kernel(DeviceRenderer* rendere
   return LUMINARY_SUCCESS;
 }
 
-static LuminaryResult _device_renderer_queue_optix_kernel(DeviceRenderer* renderer, Device* device, OptixKernelType type) {
+static LuminaryResult _device_renderer_queue_optix_kernel(
+  DeviceRenderer* renderer, Device* device, OptixKernelType type, uint32_t max_tasks_per_thread) {
   __CHECK_NULL_ARGUMENT(renderer);
   __CHECK_NULL_ARGUMENT(device);
 
@@ -168,7 +169,7 @@ static LuminaryResult _device_renderer_queue_optix_kernel(DeviceRenderer* render
   __FAILURE_HANDLE(_device_renderer_start_kernel_timing(renderer, CUDA_KERNEL_TYPE_COUNT + type, names[type], &slot));
 #endif /* DEVICE_RENDERER_DO_PER_KERNEL_TIMING */
 
-  __FAILURE_HANDLE(optix_kernel_execute(device->optix_kernels[type], device));
+  __FAILURE_HANDLE(optix_kernel_execute(device->optix_kernels[type], device, max_tasks_per_thread));
 
 #ifdef DEVICE_RENDERER_DO_PER_KERNEL_TIMING
   __FAILURE_HANDLE(_device_renderer_end_kernel_timing(renderer, slot));
@@ -223,29 +224,35 @@ static LuminaryResult _device_renderer_queue_continue_callback(
   return LUMINARY_SUCCESS;
 }
 
-static LuminaryResult _device_renderer_queue_collect_results(DeviceRenderer* renderer, Device* device, uint32_t event_id) {
+static LuminaryResult _device_renderer_queue_collect_results_kernel(DeviceRenderer* renderer, Device* device) {
   const CUDAKernelType collect_results = (renderer->args.enable_error_threshold == false && renderer->sample_allocation.stage_id == 0
                                           && _device_renderer_is_first_sample(renderer))
                                            ? CUDA_KERNEL_TYPE_ACCUMULATION_COLLECT_RESULTS_FIRST_SAMPLE
                                            : CUDA_KERNEL_TYPE_ACCUMULATION_COLLECT_RESULTS;
-  __FAILURE_HANDLE(device_memset(device->work_buffers->task_work_pending, 0, 0, sizeof(uint32_t), renderer->stream));
-  __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, collect_results));
+  return _device_renderer_queue_cuda_kernel(renderer, device, collect_results);
+}
+
+static LuminaryResult _device_renderer_queue_collect_results(DeviceRenderer* renderer, Device* device, uint32_t event_id) {
+  __FAILURE_HANDLE(_device_renderer_queue_collect_results_kernel(renderer, device));
   CUDA_FAILURE_HANDLE(cuEventRecord(renderer->time_end[event_id], renderer->stream));
-  __FAILURE_HANDLE(device_download(renderer->work_pending, device->work_buffers->task_work_pending, 0, sizeof(uint32_t), renderer->stream));
+  CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_callbacks, renderer->time_end[event_id], CU_EVENT_WAIT_DEFAULT));
+  __FAILURE_HANDLE(
+    device_download(renderer->work_pending, device->work_buffers->task_work_pending, 0, sizeof(uint32_t), device->stream_callbacks));
   renderer->work_pending_valid = true;
 
   return LUMINARY_SUCCESS;
 }
 
 static LuminaryResult _device_renderer_queue_main_pass(
-  DeviceRenderer* renderer, Device* device, DeviceRenderCallbackData* callback_data, bool single_pass) {
+  DeviceRenderer* renderer, Device* device, DeviceRenderCallbackData* callback_data, bool single_pass, uint32_t optix_max_tpt,
+  uint32_t shadow_max_tpt) {
   const DeviceRendererQueueArgs* args = &renderer->args;
 
-  __FAILURE_HANDLE(_device_renderer_queue_optix_kernel(renderer, device, OPTIX_KERNEL_TYPE_RAYTRACE));
+  __FAILURE_HANDLE(_device_renderer_queue_optix_kernel(renderer, device, OPTIX_KERNEL_TYPE_RAYTRACE, optix_max_tpt));
 
   if (args->render_volumes) {
     __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, CUDA_KERNEL_TYPE_VOLUME_PROCESS_INSCATTERING));
-    __FAILURE_HANDLE(_device_renderer_queue_optix_kernel(renderer, device, OPTIX_KERNEL_TYPE_SHADOW_VOLUME));
+    __FAILURE_HANDLE(_device_renderer_queue_optix_kernel(renderer, device, OPTIX_KERNEL_TYPE_SHADOW_VOLUME, optix_max_tpt));
   }
 
   __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, CUDA_KERNEL_TYPE_VOLUME_PROCESS_EVENTS));
@@ -258,16 +265,14 @@ static LuminaryResult _device_renderer_queue_main_pass(
     __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, CUDA_KERNEL_TYPE_SKY_PROCESS_INSCATTERING_EVENTS));
   }
 
-  if (single_pass == false) {
-    __FAILURE_HANDLE(device_memset(device->work_buffers->resident_task_count, 0, 0, sizeof(uint32_t), renderer->stream));
-  }
-
   __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, CUDA_KERNEL_TYPE_TASKS_SORT));
 
   if (single_pass == false) {
-    __FAILURE_HANDLE(
-      device_download(renderer->resident_task_count, device->work_buffers->resident_task_count, 0, sizeof(uint32_t), renderer->stream));
-    __FAILURE_HANDLE(_device_renderer_queue_continue_callback(renderer, device, callback_data));
+    CUDA_FAILURE_HANDLE(cuEventRecord(device->event_queue_render, renderer->stream));
+    CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_callbacks, device->event_queue_render, CU_EVENT_WAIT_DEFAULT));
+    __FAILURE_HANDLE(device_download(
+      renderer->resident_task_count, device->work_buffers->resident_task_count, 0, sizeof(uint32_t) * 3, device->stream_callbacks));
+    CUDA_FAILURE_HANDLE(cuLaunchHostFunc(device->stream_callbacks, renderer->registered_callback_continue_func, callback_data));
   }
 
   __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, CUDA_KERNEL_TYPE_GEOMETRY_PROCESS_TASKS));
@@ -280,7 +285,7 @@ static LuminaryResult _device_renderer_queue_main_pass(
     __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, CUDA_KERNEL_TYPE_OCEAN_PROCESS_TASKS));
   }
 
-  __FAILURE_HANDLE(_device_renderer_queue_optix_kernel(renderer, device, OPTIX_KERNEL_TYPE_SHADOW));
+  __FAILURE_HANDLE(_device_renderer_queue_optix_kernel(renderer, device, OPTIX_KERNEL_TYPE_SHADOW, shadow_max_tpt));
 
   if (args->render_volumes && args->max_depth != 0) {
     __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, CUDA_KERNEL_TYPE_VOLUME_PROCESS_TASKS));
@@ -296,7 +301,7 @@ static LuminaryResult _device_renderer_queue_main_pass(
 static LuminaryResult _device_renderer_queue_debug_pass(DeviceRenderer* renderer, Device* device) {
   const DeviceRendererQueueArgs* args = &renderer->args;
 
-  __FAILURE_HANDLE(_device_renderer_queue_optix_kernel(renderer, device, OPTIX_KERNEL_TYPE_RAYTRACE));
+  __FAILURE_HANDLE(_device_renderer_queue_optix_kernel(renderer, device, OPTIX_KERNEL_TYPE_RAYTRACE, 0));
   __FAILURE_HANDLE(_device_renderer_queue_cuda_kernel(renderer, device, CUDA_KERNEL_TYPE_VOLUME_PROCESS_EVENTS));
 
   if (args->render_inscattering) {
@@ -401,7 +406,22 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
 
   const uint32_t pass_id = renderer->pass_id;
   const bool single_pass = debug_pass || renderer->args.max_depth == 0;
-  if (renderer->work_pending_valid && *renderer->work_pending == 0) {
+
+  const uint32_t total_resident   = (single_pass == false && pass_id > 0) ? renderer->resident_task_count[0] : 0u;
+  const uint32_t max_warp_tasks   = (single_pass == false && pass_id > 0) ? renderer->resident_task_count[1] : 0u;
+  const uint32_t pass_flags       = (single_pass == false && pass_id > 0) ? renderer->resident_task_count[2] : 0u;
+  const bool has_pending_splits   = (pass_flags & 1u) != 0u;
+  const bool has_unspawned        = (pass_id == 0) || ((pass_flags & 2u) != 0u);
+  const bool has_resident         = (total_resident != 0u) || has_pending_splits;
+  const bool multi_pass_finished  = (single_pass == false && pass_id > 0 && has_unspawned == false && has_resident == false);
+  const bool single_pass_finished = renderer->work_pending_valid && *renderer->work_pending == 0;
+
+  if (single_pass_finished || multi_pass_finished) {
+    if (multi_pass_finished) {
+      __FAILURE_HANDLE(_device_renderer_queue_collect_results_kernel(renderer, device));
+      CUDA_FAILURE_HANDLE(cuEventRecord(renderer->time_end[event_id], renderer->stream));
+    }
+
     const bool is_last_undersampling_iteration =
       undersampling_stage == 1 && (device->undersampling_state & UNDERSAMPLING_ITERATION_MASK) == 0;
     if (
@@ -410,6 +430,8 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
       __FAILURE_HANDLE(device_query_gbuffer_meta(device));
     }
 
+    CUDA_FAILURE_HANDLE(cuEventRecord(renderer->renderer_ready, renderer->stream));
+    CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_main, renderer->renderer_ready, CU_EVENT_WAIT_DEFAULT));
     CUDA_FAILURE_HANDLE(cuEventRecord(device->event_queue_render, renderer->stream));
     CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_callbacks, device->event_queue_render, CU_EVENT_WAIT_DEFAULT));
     CUDA_FAILURE_HANDLE(cuLaunchHostFunc(device->stream_callbacks, renderer->registered_callback_finished_func, shared_callback_data));
@@ -425,12 +447,13 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
   uint32_t allocated_tasks;
   __FAILURE_HANDLE(device_get_allocated_task_count(device, &allocated_tasks));
 
-  const bool requeue = single_pass == false && pass_id > 0 && (*renderer->resident_task_count < (allocated_tasks >> 1));
-
-  CUDA_FAILURE_HANDLE(cuEventRecord(renderer->manager_ready, device->stream_main));
-  CUDA_FAILURE_HANDLE(cuStreamWaitEvent(renderer->stream, renderer->manager_ready, CU_EVENT_WAIT_DEFAULT));
+  const bool requeue = single_pass == false && pass_id > 0 && has_unspawned && (total_resident < (allocated_tasks >> 2));
 
   if (starts_sample) {
+    CUDA_FAILURE_HANDLE(cuEventRecord(renderer->manager_ready, device->stream_main));
+    CUDA_FAILURE_HANDLE(cuStreamWaitEvent(renderer->stream, renderer->manager_ready, CU_EVENT_WAIT_DEFAULT));
+
+    renderer->prev_pass_spawned_tasks = false;
     __FAILURE_HANDLE(_device_renderer_queue_sample_start(renderer, device, event_id));
 
     if (renderer->args.enable_error_threshold) {
@@ -504,10 +527,11 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
   renderer->work_pending_valid = false;
 
   if (requeue) {
-    __FAILURE_HANDLE(_device_renderer_queue_collect_results(renderer, device, event_id));
+    __FAILURE_HANDLE(_device_renderer_queue_collect_results_kernel(renderer, device));
   }
 
-  if (single_pass || pass_id == 0 || requeue) {
+  const bool spawn_tasks = single_pass || pass_id == 0 || requeue;
+  if (spawn_tasks) {
     if (renderer->args.enable_error_threshold) {
       KernelArgsTasksCreateErrorThreshold task_args;
       task_args.slot_count       = device->adaptive_sampler->allocated_chunk_blocks_count;
@@ -522,26 +546,28 @@ static LuminaryResult _device_renderer_continue(DeviceRenderer* renderer, Device
     }
   }
 
+  const uint32_t optix_max_tpt = (spawn_tasks == false && pass_id > 0) ? max(1u, max_warp_tasks) : 0u;
+  const bool can_bound_shadow =
+    (spawn_tasks == false && pass_id > 0 && has_pending_splits == false)
+    && ((constant_memory->settings.first_hit_split_count_minus_one == 0) || (renderer->prev_pass_spawned_tasks == false));
+  const uint32_t shadow_max_tpt = can_bound_shadow ? optix_max_tpt : 0u;
+
   if (debug_pass) {
     __FAILURE_HANDLE(_device_renderer_queue_debug_pass(renderer, device));
   }
   else {
-    __FAILURE_HANDLE(_device_renderer_queue_main_pass(renderer, device, shared_callback_data, single_pass));
+    __FAILURE_HANDLE(_device_renderer_queue_main_pass(renderer, device, shared_callback_data, single_pass, optix_max_tpt, shadow_max_tpt));
   }
 
   if (single_pass) {
     __FAILURE_HANDLE(_device_renderer_queue_collect_results(renderer, device, event_id));
     __FAILURE_HANDLE(_device_renderer_queue_continue_callback(renderer, device, shared_callback_data));
+    CUDA_FAILURE_HANDLE(cuEventRecord(renderer->renderer_ready, renderer->stream));
+    CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_main, renderer->renderer_ready, CU_EVENT_WAIT_DEFAULT));
   }
 
+  renderer->prev_pass_spawned_tasks = spawn_tasks;
   renderer->pass_id++;
-
-  ////////////////////////////////////////////////////////////////////
-  // Exit
-  ////////////////////////////////////////////////////////////////////
-
-  CUDA_FAILURE_HANDLE(cuEventRecord(renderer->renderer_ready, renderer->stream));
-  CUDA_FAILURE_HANDLE(cuStreamWaitEvent(device->stream_main, renderer->renderer_ready, CU_EVENT_WAIT_DEFAULT));
 
   return LUMINARY_SUCCESS;
 }

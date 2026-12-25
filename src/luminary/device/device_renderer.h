@@ -91,6 +91,7 @@ struct DeviceRenderer {
   uint32_t* work_pending;
   uint32_t* resident_task_count;
   bool work_pending_valid;
+  bool prev_pass_spawned_tasks;
   DeviceRendererErrorThresholdState error_threshold;
   CUhostFn registered_callback_continue_func;
   CUhostFn registered_callback_finished_func;

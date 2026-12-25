@@ -280,7 +280,7 @@ LuminaryResult optix_kernel_create(OptixKernel** kernel, Device* device, OptixKe
   return LUMINARY_SUCCESS;
 }
 
-LuminaryResult optix_kernel_execute(OptixKernel* kernel, Device* device) {
+LuminaryResult optix_kernel_execute(OptixKernel* kernel, Device* device, uint32_t max_tasks_per_thread) {
   __CHECK_NULL_ARGUMENT(kernel);
   __CHECK_NULL_ARGUMENT(device);
 
@@ -292,6 +292,9 @@ LuminaryResult optix_kernel_execute(OptixKernel* kernel, Device* device) {
     uint32_t pixels_per_thread;
     __FAILURE_HANDLE(device_get_current_pixels_per_thread(device, &pixels_per_thread));
     launch_tasks_per_thread = min(launch_tasks_per_thread, pixels_per_thread);
+  }
+  if (max_tasks_per_thread > 0) {
+    launch_tasks_per_thread = min(launch_tasks_per_thread, max_tasks_per_thread);
   }
 
   OPTIX_FAILURE_HANDLE(optixLaunch(

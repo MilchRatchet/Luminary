@@ -27,7 +27,7 @@ struct OptixKernel {
 } typedef OptixKernel;
 
 LuminaryResult optix_kernel_create(OptixKernel** kernel, Device* device, OptixKernelType type);
-LuminaryResult optix_kernel_execute(OptixKernel* kernel, Device* device);
+LuminaryResult optix_kernel_execute(OptixKernel* kernel, Device* device, uint32_t max_tasks_per_thread);
 LuminaryResult optix_kernel_destroy(OptixKernel** kernel);
 
 #endif /* LUMINARY_OPTIX_KERNEL_H */

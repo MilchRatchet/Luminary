@@ -29,8 +29,11 @@ struct AdaptiveSampler {
   float error_threshold;
 
   Mutex* error_threshold_mutex;
-  uint32_t error_threshold_hilbert_dim;
-  uint32_t error_threshold_next_hilbert_id;
+  uint32_t* error_threshold_hilbert_pixels;
+  uint32_t error_threshold_hilbert_pixels_count;
+  uint32_t error_threshold_hilbert_pixels_width;
+  uint32_t error_threshold_hilbert_pixels_height;
+  uint32_t error_threshold_next_pixel_index;
   uint8_t* error_threshold_block_devices;
   uint32_t error_threshold_block_devices_count;
   uint32_t error_threshold_block_devices_version;
@@ -49,7 +52,7 @@ LuminaryResult adaptive_sampler_allocate_sample(AdaptiveSampler* sampler, Device
 LuminaryResult adaptive_sampler_reset_error_threshold(AdaptiveSampler* sampler);
 LuminaryResult adaptive_sampler_set_error_threshold_device_active(AdaptiveSampler* sampler, uint32_t device_index, bool active);
 LuminaryResult adaptive_sampler_claim_error_threshold_blocks(
-  AdaptiveSampler* sampler, uint32_t device_index, uint32_t* slot_block_ids, uint32_t slot_count, uint32_t* claimed_count);
+  AdaptiveSampler* sampler, uint32_t device_index, uint32_t max_claim_count, uint32_t* dst_claimed_block_ids, uint32_t* claimed_count);
 LuminaryResult adaptive_sampler_update_error_threshold_device_progress(
   AdaptiveSampler* sampler, uint32_t device_index, uint32_t converged_pixels, uint32_t total_pixels, double elapsed_time,
   uint32_t* total_converged_pixels);
@@ -92,12 +95,11 @@ struct DeviceAdaptiveSampler {
   uint32_t uploaded_block_device_ids_version;
   uint32_t allocated_chunk_blocks_count;
   DEVICE uint32_t* slot_block_ids;
+  DEVICE uint32_t* claimed_block_ids;
   STAGING uint32_t* slot_block_ids_staging;
   DEVICE uint32_t* chunk_block_sample_offsets;
-  DEVICE uint32_t* converged_pixels;
-  STAGING uint32_t* converged_pixels_staging;
-  DEVICE uint32_t* chunk_total_tasks;
-  STAGING uint32_t* chunk_total_tasks_staging;
+  DEVICE uint32_t* chunk_stats;
+  STAGING uint32_t* chunk_stats_staging;
   bool has_occupied_slots;
 } typedef DeviceAdaptiveSampler;
 

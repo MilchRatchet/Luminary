@@ -90,6 +90,12 @@ LUMINARY_KERNEL void volume_process_inscattering() {
 LUMINARY_KERNEL void volume_process_events() {
   HANDLE_DEVICE_ABORT();
 
+  if (THREAD_ID == 0) {
+    device.ptrs.resident_task_count[0] = 0u;
+    device.ptrs.resident_task_count[1] = 0u;
+    device.ptrs.resident_task_count[2] = 0u;
+  }
+
   const int task_count = device.ptrs.trace_counts[THREAD_ID];
 
   LUMINARY_ASSUME(task_count <= MAXIMUM_TASKS_PER_THREAD);

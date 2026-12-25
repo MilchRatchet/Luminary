@@ -90,7 +90,7 @@ LuminaryResult device_work_buffers_update(DeviceWorkBuffers* buffers, const Devi
   if (thread_count_changed) {
     __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->task_queues, sizeof(DeviceTaskQueue) * info->thread_count));
     __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->task_work_pending, sizeof(uint32_t)));
-    __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->resident_task_count, sizeof(uint32_t)));
+    __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->resident_task_count, sizeof(uint32_t) * 3));
     __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->trace_counts, sizeof(uint16_t) * info->thread_count));
     __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->task_counts, sizeof(uint16_t) * 5 * info->thread_count));
     __FAILURE_HANDLE(_BUFFER_ALLOC(buffers->task_offsets, sizeof(uint16_t) * 5 * info->thread_count));

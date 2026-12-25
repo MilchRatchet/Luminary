@@ -368,10 +368,25 @@ LUMINARY_KERNEL void sky_process_inscattering_events() {
 LUMINARY_KERNEL void tasks_sort() {
   HANDLE_DEVICE_ABORT();
 
-  const uint32_t capacity      = device.config.num_tasks_per_thread;
-  const uint32_t presort_count = __ldcs(device.ptrs.trace_counts + THREAD_ID);
-  const bool has_split_tasks   = (device.ptrs.split_tasks != 0);
-  uint32_t pending_splits      = has_split_tasks ? device.ptrs.task_queues[THREAD_ID].pending_splits : 0u;
+  if (THREAD_ID == 0) {
+    *device.ptrs.task_work_pending = 0u;
+  }
+
+  const uint32_t capacity            = device.config.num_tasks_per_thread;
+  const uint32_t presort_count       = __ldcs(device.ptrs.trace_counts + THREAD_ID);
+  const bool has_split_tasks         = (device.ptrs.split_tasks != 0);
+  const DeviceTaskQueue queue        = device.ptrs.task_queues[THREAD_ID];
+  uint32_t pending_splits            = has_split_tasks ? queue.pending_splits : 0u;
+  const uint32_t thread_id_in_warp   = THREAD_ID & WARP_SIZE_MASK;
+  const uint32_t max_warp_task_count = warp_reduce_max(presort_count);
+
+  if (max_warp_task_count == 0u && (has_split_tasks == false || __any_sync(0xFFFFFFFFu, pending_splits != 0u) == false)) {
+    const bool warp_has_unspawned = __any_sync(0xFFFFFFFFu, queue.next_task != UINT32_MAX);
+    if (thread_id_in_warp == 0 && warp_has_unspawned && (device.ptrs.resident_task_count[2] & 2u) == 0u) {
+      atomicOr(device.ptrs.resident_task_count + 2, 2u);
+    }
+    return;
+  }
 
   uint32_t original_thread_task_counts[SHADING_TASK_INDEX_TOTAL];
 
@@ -410,11 +425,13 @@ LUMINARY_KERNEL void tasks_sort() {
     warp_offsets[task_index] = (task_index > 0) ? (warp_offsets[task_index - 1] + warp_counts[task_index - 1]) : 0;
   }
 
-  const uint32_t thread_id_in_warp = THREAD_ID & WARP_SIZE_MASK;
   if (thread_id_in_warp == 0) {
     const uint32_t warp_task_count = warp_offsets[SHADING_TASK_INDEX_TOTAL - 1] + warp_counts[SHADING_TASK_INDEX_TOTAL - 1];
-    if (warp_task_count > 0)
-      atomicAdd(device.ptrs.resident_task_count, warp_task_count);
+    if (warp_task_count > 0) {
+      atomicAdd(device.ptrs.resident_task_count + 0, warp_task_count);
+      const uint32_t max_warp_tasks = (warp_task_count + WARP_SIZE - 1u) >> WARP_SIZE_LOG;
+      atomicMax(device.ptrs.resident_task_count + 1, max_warp_tasks);
+    }
   }
   uint32_t thread_shift = WARP_SIZE - 1 - thread_id_in_warp;
 
@@ -433,8 +450,6 @@ LUMINARY_KERNEL void tasks_sort() {
     read_thread_offsets[task_index] = (task_index > 0) ? (read_thread_offsets[task_index - 1] + read_thread_counts[task_index - 1]) : 0;
     device.ptrs.task_offsets[TASK_ADDRESS_OFFSET_IMPL(task_index)] = read_thread_offsets[task_index];
   }
-
-  const uint32_t max_warp_task_count = warp_reduce_max(presort_count);
 
   LUMINARY_ASSUME(max_warp_task_count <= MAXIMUM_TASKS_PER_THREAD);
 
@@ -561,6 +576,15 @@ LUMINARY_KERNEL void tasks_sort() {
 
   if (has_split_tasks)
     __stcs(device.ptrs.split_replay_masks + THREAD_ID, split_replay_mask);
+
+  const bool warp_has_splits    = has_split_tasks && __any_sync(0xFFFFFFFFu, pending_splits != 0u);
+  const bool warp_has_unspawned = __any_sync(0xFFFFFFFFu, queue.next_task != UINT32_MAX);
+  if (thread_id_in_warp == 0) {
+    const uint32_t flags = (warp_has_splits ? 1u : 0u) | (warp_has_unspawned ? 2u : 0u);
+    if (flags != 0u && (device.ptrs.resident_task_count[2] & flags) != flags) {
+      atomicOr(device.ptrs.resident_task_count + 2, flags);
+    }
+  }
 }
 
 LUMINARY_FUNCTION RGBF final_image_get_undersampling_sample(

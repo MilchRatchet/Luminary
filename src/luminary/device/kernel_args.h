@@ -261,13 +261,13 @@ struct KernelArgsAdaptiveSamplingComputeTileBlockRanges {
 struct KernelArgsAdaptiveSamplingComputeErrorThresholdChunk {
   uint32_t slot_count;
   uint32_t block_grid_width;
-  uint32_t block_grid_height;
   uint32_t initial_samples;
   uint32_t init_only;
+  uint32_t claimed_count;
   float error_threshold;
+  const uint32_t* src_claimed_block_ids;
   uint32_t* dst_block_task_counts;
-  uint32_t* dst_total_tasks;
-  uint32_t* dst_converged_pixels;
+  uint32_t* chunk_stats;
 } typedef KernelArgsAdaptiveSamplingComputeErrorThresholdChunk;
 
 struct KernelArgsTasksCreateErrorThreshold {

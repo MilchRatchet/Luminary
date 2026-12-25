@@ -210,30 +210,42 @@ LUMINARY_KERNEL void adaptive_sampling_compute_tile_block_ranges(const KernelArg
 
 LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const KernelArgsAdaptiveSamplingComputeErrorThresholdChunk args) {
   const uint32_t slot = THREAD_ID;
-  uint32_t q          = 0u;
-  uint32_t converged  = 0u;
 
   if (args.init_only != 0) {
-    if (slot < args.slot_count) {
-      const uint32_t global_block = __ldg(device.ptrs.adaptive_sampling_slot_block_ids + slot);
-      if (global_block != UINT32_MAX && __ldg(device.ptrs.adaptive_sampling_block_sample_counts + global_block) == 0) {
-        q                                                               = min(args.initial_samples, MAX_NUM_GLOBAL_SAMPLES);
-        device.ptrs.adaptive_sampling_chunk_block_sample_offsets[slot]  = 0;
+    const bool is_empty       = (slot < args.slot_count) && (__ldg(device.ptrs.adaptive_sampling_slot_block_ids + slot) == UINT32_MAX);
+    const uint32_t empty_mask = __ballot_sync(0xFFFFFFFFu, is_empty);
+    const uint32_t warp_empty = __popc(empty_mask);
+    uint32_t warp_base        = 0u;
+    if (THREAD_ID_IN_WARP == 0 && warp_empty > 0u) {
+      warp_base = atomicAdd(args.chunk_stats + 3, warp_empty);
+    }
+    warp_base = __shfl_sync(0xFFFFFFFFu, warp_base, 0);
+
+    if (is_empty) {
+      const uint32_t rank = __popc(empty_mask & ((1u << THREAD_ID_IN_WARP) - 1u));
+      const uint32_t idx  = warp_base + rank;
+      if (idx < args.claimed_count) {
+        const uint32_t global_block                                     = __ldg(args.src_claimed_block_ids + idx);
+        const uint32_t q                                                = min(args.initial_samples, MAX_NUM_GLOBAL_SAMPLES);
+        device.ptrs.adaptive_sampling_slot_block_ids[slot]              = global_block;
+        device.ptrs.adaptive_sampling_chunk_block_sample_offsets[slot]  = 0u;
         device.ptrs.adaptive_sampling_block_sample_counts[global_block] = q;
         args.dst_block_task_counts[slot]                                = q;
       }
-    }
-
-    const uint32_t warp_tasks = warp_reduce_sum(q);
-    if (THREAD_ID_IN_WARP == 0 && warp_tasks > 0) {
-      atomicAdd(args.dst_total_tasks, warp_tasks);
+      else {
+        args.dst_block_task_counts[slot] = 0u;
+      }
     }
     return;
   }
 
+  uint32_t q         = 0u;
+  uint32_t converged = 0u;
+  bool is_empty      = false;
+
   if (slot < args.slot_count) {
     uint32_t global_block = __ldg(device.ptrs.adaptive_sampling_slot_block_ids + slot);
-    uint32_t n            = 0;
+    uint32_t n            = 0u;
 
     if (global_block != UINT32_MAX) {
       n = __ldg(device.ptrs.adaptive_sampling_block_sample_counts + global_block);
@@ -268,16 +280,17 @@ LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const Kerne
       }
 
       // Pixel converged (or hit max samples) -> vacate slot so the host scheduler can assign the next pixel.
-      if (q == 0) {
+      if (q == 0u) {
         converged                                                       = 1u;
         device.ptrs.adaptive_sampling_block_sample_counts[global_block] = n | ADAPTIVE_SAMPLING_BLOCK_CONVERGED_BIT;
         global_block                                                    = UINT32_MAX;
       }
     }
 
+    is_empty                                                       = (global_block == UINT32_MAX);
     device.ptrs.adaptive_sampling_slot_block_ids[slot]             = global_block;
     device.ptrs.adaptive_sampling_chunk_block_sample_offsets[slot] = n;
-    if (q > 0) {
+    if (q > 0u) {
       device.ptrs.adaptive_sampling_block_sample_counts[global_block] = n + q;
     }
 
@@ -287,12 +300,16 @@ LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const Kerne
   // Aggregate per-warp totals so only one thread per warp issues each global atomicAdd.
   const uint32_t warp_tasks     = warp_reduce_sum(q);
   const uint32_t warp_converged = __popc(__ballot_sync(0xFFFFFFFFu, converged != 0u));
+  const uint32_t warp_empty     = __popc(__ballot_sync(0xFFFFFFFFu, is_empty));
   if (THREAD_ID_IN_WARP == 0) {
-    if (warp_tasks > 0) {
-      atomicAdd(args.dst_total_tasks, warp_tasks);
+    if (warp_converged > 0u) {
+      atomicAdd(args.chunk_stats + 0, warp_converged);
     }
-    if (warp_converged > 0) {
-      atomicAdd(args.dst_converged_pixels, warp_converged);
+    if (warp_tasks > 0u) {
+      atomicAdd(args.chunk_stats + 1, warp_tasks);
+    }
+    if (warp_empty > 0u) {
+      atomicAdd(args.chunk_stats + 2, warp_empty);
     }
   }
 }

@@ -79,16 +79,41 @@ LuminaryResult adaptive_sampler_reset_error_threshold(AdaptiveSampler* sampler) 
   __FAILURE_HANDLE_LOCK_CRITICAL();
   __FAILURE_HANDLE_CRITICAL(mutex_lock(sampler->error_threshold_mutex));
 
-  const uint32_t max_dim = max(sampler->render_width, sampler->render_height);
-  uint32_t hilbert_dim   = 1u;
-  while (hilbert_dim < max_dim) {
-    hilbert_dim <<= 1;
+  const uint32_t total_blocks = sampler->render_width * sampler->render_height;
+  if (
+    sampler->render_width != sampler->error_threshold_hilbert_pixels_width
+    || sampler->render_height != sampler->error_threshold_hilbert_pixels_height
+    || total_blocks != sampler->error_threshold_hilbert_pixels_count) {
+    if (sampler->error_threshold_hilbert_pixels) {
+      __FAILURE_HANDLE_CRITICAL(host_free(&sampler->error_threshold_hilbert_pixels));
+    }
+    if (total_blocks > 0) {
+      __FAILURE_HANDLE_CRITICAL(host_malloc(&sampler->error_threshold_hilbert_pixels, total_blocks * sizeof(uint32_t)));
+
+      const uint32_t max_dim = max(sampler->render_width, sampler->render_height);
+      uint32_t hilbert_dim   = 1u;
+      while (hilbert_dim < max_dim) {
+        hilbert_dim <<= 1;
+      }
+
+      const uint32_t hilbert_total = hilbert_dim * hilbert_dim;
+      uint32_t out_idx             = 0u;
+      for (uint32_t d = 0u; d < hilbert_total && out_idx < total_blocks; d++) {
+        uint32_t bx;
+        uint32_t by;
+        _adaptive_sampler_hilbert_d2xy(hilbert_dim, d, &bx, &by);
+        if (bx < sampler->render_width && by < sampler->render_height) {
+          sampler->error_threshold_hilbert_pixels[out_idx++] = bx + by * sampler->render_width;
+        }
+      }
+    }
+    sampler->error_threshold_hilbert_pixels_count  = total_blocks;
+    sampler->error_threshold_hilbert_pixels_width  = sampler->render_width;
+    sampler->error_threshold_hilbert_pixels_height = sampler->render_height;
   }
 
-  sampler->error_threshold_hilbert_dim     = hilbert_dim;
-  sampler->error_threshold_next_hilbert_id = 0;
+  sampler->error_threshold_next_pixel_index = 0u;
 
-  const uint32_t total_blocks = sampler->render_width * sampler->render_height;
   if (total_blocks != sampler->error_threshold_block_devices_count) {
     if (sampler->error_threshold_block_devices) {
       __FAILURE_HANDLE_CRITICAL(host_free(&sampler->error_threshold_block_devices));
@@ -142,51 +167,37 @@ LuminaryResult adaptive_sampler_set_error_threshold_device_active(AdaptiveSample
 }
 
 LuminaryResult adaptive_sampler_claim_error_threshold_blocks(
-  AdaptiveSampler* sampler, uint32_t device_index, uint32_t* slot_block_ids, uint32_t slot_count, uint32_t* claimed_count) {
+  AdaptiveSampler* sampler, uint32_t device_index, uint32_t max_claim_count, uint32_t* dst_claimed_block_ids, uint32_t* claimed_count) {
   __CHECK_NULL_ARGUMENT(sampler);
-  __CHECK_NULL_ARGUMENT(slot_block_ids);
+  __CHECK_NULL_ARGUMENT(dst_claimed_block_ids);
   __CHECK_NULL_ARGUMENT(claimed_count);
   __DEBUG_ASSERT(device_index < LUMINARY_MAX_NUM_DEVICES);
 
   *claimed_count = 0;
 
-  if (slot_count == 0 || sampler->render_width == 0 || sampler->render_height == 0)
+  if (max_claim_count == 0 || sampler->render_width == 0 || sampler->render_height == 0)
     return LUMINARY_SUCCESS;
 
   __FAILURE_HANDLE_LOCK_CRITICAL();
   __FAILURE_HANDLE_CRITICAL(mutex_lock(sampler->error_threshold_mutex));
 
-  const uint32_t hilbert_dim   = sampler->error_threshold_hilbert_dim;
-  const uint32_t hilbert_total = hilbert_dim * hilbert_dim;
-  uint32_t claimed             = 0;
-
-  for (uint32_t slot = 0; slot < slot_count; slot++) {
-    if (slot_block_ids[slot] != UINT32_MAX)
-      continue;
-
-    while (sampler->error_threshold_next_hilbert_id < hilbert_total) {
-      const uint32_t d = sampler->error_threshold_next_hilbert_id++;
-      uint32_t bx;
-      uint32_t by;
-      _adaptive_sampler_hilbert_d2xy(hilbert_dim, d, &bx, &by);
-
-      if (bx < sampler->render_width && by < sampler->render_height) {
-        const uint32_t block_id = bx + by * sampler->render_width;
-        slot_block_ids[slot]    = block_id;
-        if (sampler->error_threshold_block_devices && block_id < sampler->error_threshold_block_devices_count) {
-          sampler->error_threshold_block_devices[block_id] = (uint8_t) device_index;
-        }
-        claimed++;
-        break;
-      }
-    }
-
-    if (sampler->error_threshold_next_hilbert_id >= hilbert_total)
-      break;
-  }
+  const uint32_t total_blocks = sampler->error_threshold_hilbert_pixels_count;
+  const uint32_t start        = sampler->error_threshold_next_pixel_index;
+  const uint32_t remaining    = (start < total_blocks) ? (total_blocks - start) : 0u;
+  const uint32_t claimed      = min(max_claim_count, remaining);
 
   if (claimed > 0) {
-    sampler->error_threshold_block_devices_version++;
+    const uint32_t* src_pixels = sampler->error_threshold_hilbert_pixels + start;
+    memcpy(dst_claimed_block_ids, src_pixels, sizeof(uint32_t) * claimed);
+    sampler->error_threshold_next_pixel_index = start + claimed;
+
+    if (sampler->error_threshold_block_devices) {
+      uint8_t* block_devices = sampler->error_threshold_block_devices;
+      for (uint32_t i = 0; i < claimed; i++) {
+        block_devices[src_pixels[i]] = (uint8_t) device_index;
+      }
+      sampler->error_threshold_block_devices_version++;
+    }
   }
 
   __FAILURE_HANDLE_UNLOCK_CRITICAL();
@@ -408,6 +419,13 @@ LuminaryResult adaptive_sampler_unload(AdaptiveSampler* sampler) {
 LuminaryResult adaptive_sampler_destroy(AdaptiveSampler** sampler) {
   __CHECK_NULL_ARGUMENT(sampler);
 
+  if ((*sampler)->error_threshold_hilbert_pixels) {
+    __FAILURE_HANDLE(host_free(&(*sampler)->error_threshold_hilbert_pixels));
+    (*sampler)->error_threshold_hilbert_pixels_count  = 0;
+    (*sampler)->error_threshold_hilbert_pixels_width  = 0;
+    (*sampler)->error_threshold_hilbert_pixels_height = 0;
+  }
+
   if ((*sampler)->error_threshold_block_devices) {
     __FAILURE_HANDLE(host_free(&(*sampler)->error_threshold_block_devices));
     (*sampler)->error_threshold_block_devices_count = 0;
@@ -480,6 +498,10 @@ static LuminaryResult _device_adaptive_sampler_free(DeviceAdaptiveSampler* sampl
     __FAILURE_HANDLE(device_free(&sampler->slot_block_ids));
   }
 
+  if (sampler->claimed_block_ids) {
+    __FAILURE_HANDLE(device_free(&sampler->claimed_block_ids));
+  }
+
   if (sampler->slot_block_ids_staging) {
     __FAILURE_HANDLE(device_free_staging(&sampler->slot_block_ids_staging));
   }
@@ -488,20 +510,12 @@ static LuminaryResult _device_adaptive_sampler_free(DeviceAdaptiveSampler* sampl
     __FAILURE_HANDLE(device_free(&sampler->chunk_block_sample_offsets));
   }
 
-  if (sampler->converged_pixels) {
-    __FAILURE_HANDLE(device_free(&sampler->converged_pixels));
+  if (sampler->chunk_stats) {
+    __FAILURE_HANDLE(device_free(&sampler->chunk_stats));
   }
 
-  if (sampler->converged_pixels_staging) {
-    __FAILURE_HANDLE(device_free_staging(&sampler->converged_pixels_staging));
-  }
-
-  if (sampler->chunk_total_tasks) {
-    __FAILURE_HANDLE(device_free(&sampler->chunk_total_tasks));
-  }
-
-  if (sampler->chunk_total_tasks_staging) {
-    __FAILURE_HANDLE(device_free_staging(&sampler->chunk_total_tasks_staging));
+  if (sampler->chunk_stats_staging) {
+    __FAILURE_HANDLE(device_free_staging(&sampler->chunk_stats_staging));
   }
 
   sampler->width                               = 0;
@@ -610,12 +624,16 @@ LuminaryResult device_adaptive_sampler_update(
   uint32_t allocated_tasks;
   __FAILURE_HANDLE(device_get_allocated_task_count(device, &allocated_tasks));
   const uint32_t initial_samples   = min(max(shared_sampler->update_interval, 4u), MAX_NUM_GLOBAL_SAMPLES);
-  const uint32_t target_blocks     = max(1u, allocated_tasks / initial_samples);
-  const uint32_t needed_chunk_blks = min(total_blocks, target_blocks);
+  const uint64_t target_tasks      = (uint64_t) allocated_tasks;
+  const uint32_t target_blocks     = (uint32_t) max(1ull, target_tasks / (uint64_t) initial_samples);
+  const uint32_t needed_chunk_blks = min(total_blocks, target_blocks * 2u);
 
   if (needed_chunk_blks != sampler->allocated_chunk_blocks_count) {
     if (sampler->slot_block_ids) {
       __FAILURE_HANDLE(device_free(&sampler->slot_block_ids));
+    }
+    if (sampler->claimed_block_ids) {
+      __FAILURE_HANDLE(device_free(&sampler->claimed_block_ids));
     }
     if (sampler->slot_block_ids_staging) {
       __FAILURE_HANDLE(device_free_staging(&sampler->slot_block_ids_staging));
@@ -627,6 +645,7 @@ LuminaryResult device_adaptive_sampler_update(
 
     if (needed_chunk_blks > 0) {
       __FAILURE_HANDLE(device_malloc(&sampler->slot_block_ids, sizeof(uint32_t) * needed_chunk_blks));
+      __FAILURE_HANDLE(device_malloc(&sampler->claimed_block_ids, sizeof(uint32_t) * needed_chunk_blks));
       __FAILURE_HANDLE(
         device_malloc_staging(&sampler->slot_block_ids_staging, sizeof(uint32_t) * needed_chunk_blks, DEVICE_MEMORY_STAGING_FLAG_NONE));
       __FAILURE_HANDLE(device_malloc(&sampler->chunk_block_sample_offsets, sizeof(uint32_t) * needed_chunk_blks));
@@ -658,20 +677,12 @@ LuminaryResult device_adaptive_sampler_update(
     *buffers_have_changed           = true;
   }
 
-  if (sampler->converged_pixels == (uint32_t*) 0) {
-    __FAILURE_HANDLE(device_malloc(&sampler->converged_pixels, sizeof(uint32_t)));
+  if (sampler->chunk_stats == (uint32_t*) 0) {
+    __FAILURE_HANDLE(device_malloc(&sampler->chunk_stats, sizeof(uint32_t) * 4));
   }
 
-  if (sampler->converged_pixels_staging == (uint32_t*) 0) {
-    __FAILURE_HANDLE(device_malloc_staging(&sampler->converged_pixels_staging, sizeof(uint32_t), DEVICE_MEMORY_STAGING_FLAG_NONE));
-  }
-
-  if (sampler->chunk_total_tasks == (uint32_t*) 0) {
-    __FAILURE_HANDLE(device_malloc(&sampler->chunk_total_tasks, sizeof(uint32_t)));
-  }
-
-  if (sampler->chunk_total_tasks_staging == (uint32_t*) 0) {
-    __FAILURE_HANDLE(device_malloc_staging(&sampler->chunk_total_tasks_staging, sizeof(uint32_t), DEVICE_MEMORY_STAGING_FLAG_NONE));
+  if (sampler->chunk_stats_staging == (uint32_t*) 0) {
+    __FAILURE_HANDLE(device_malloc_staging(&sampler->chunk_stats_staging, sizeof(uint32_t) * 4, DEVICE_MEMORY_STAGING_FLAG_NONE));
   }
 
   __FAILURE_HANDLE(device_adaptive_sampler_reset_error_threshold(sampler, device->stream_main));
@@ -717,8 +728,8 @@ LuminaryResult device_adaptive_sampler_reset_error_threshold(DeviceAdaptiveSampl
   }
   sampler->uploaded_block_device_ids_version = 0;
 
-  if (sampler->converged_pixels) {
-    CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR(sampler->converged_pixels), 0, 1, stream));
+  if (sampler->chunk_stats) {
+    CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR(sampler->chunk_stats), 0, 4, stream));
   }
 
   sampler->has_occupied_slots = false;
@@ -805,60 +816,69 @@ LuminaryResult device_adaptive_sampler_prepare_error_threshold_chunk(
   uint32_t tasks_per_tile;
   __FAILURE_HANDLE(device_get_allocated_task_count(device, &tasks_per_tile));
 
-  CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR(sampler->chunk_total_tasks), 0, 1, stream));
+  CUDA_FAILURE_HANDLE(cuMemsetD32Async(DEVICE_CUPTR_OFFSET(sampler->chunk_stats, sizeof(uint32_t)), 0, 3, stream));
 
   const uint32_t clamped_initial_samples = min(max(initial_samples, 4u), MAX_NUM_GLOBAL_SAMPLES);
   // One thread per active 1x1 pixel slot
   const uint32_t chunk_grid_dim = (slot_count + MAX_THREADS_PER_BLOCK - 1) / MAX_THREADS_PER_BLOCK;
 
   uint32_t chunk_tasks = 0;
+  uint32_t empty_slots = slot_count;
 
   // Step 1: evaluate currently occupying slots (skipped on the very first chunk when all slots are empty).
   if (sampler->has_occupied_slots) {
     KernelArgsAdaptiveSamplingComputeErrorThresholdChunk args;
     args.slot_count            = slot_count;
     args.block_grid_width      = sampler->render_width;
-    args.block_grid_height     = sampler->render_height;
     args.initial_samples       = clamped_initial_samples;
     args.init_only             = 0;
+    args.claimed_count         = 0;
     args.error_threshold       = error_threshold;
+    args.src_claimed_block_ids = (const uint32_t*) 0;
     args.dst_block_task_counts = DEVICE_PTR(sampler->stage_prefix_mips[0]);
-    args.dst_total_tasks       = DEVICE_PTR(sampler->chunk_total_tasks);
-    args.dst_converged_pixels  = DEVICE_PTR(sampler->converged_pixels);
+    args.chunk_stats           = DEVICE_PTR(sampler->chunk_stats);
 
     __FAILURE_HANDLE(kernel_execute_custom(
       device->cuda_kernels[CUDA_KERNEL_TYPE_ADAPTIVE_SAMPLING_COMPUTE_ERROR_THRESHOLD_CHUNK], MAX_THREADS_PER_BLOCK, 1, 1, chunk_grid_dim,
       1, 1, &args, stream));
 
-    // Single combined readback and sync for slot state, task count, and converged pixels.
-    __FAILURE_HANDLE(device_download(sampler->slot_block_ids_staging, sampler->slot_block_ids, 0, sizeof(uint32_t) * slot_count, stream));
-    __FAILURE_HANDLE(device_download(sampler->chunk_total_tasks_staging, sampler->chunk_total_tasks, 0, sizeof(uint32_t), stream));
-    __FAILURE_HANDLE(device_download(sampler->converged_pixels_staging, sampler->converged_pixels, 0, sizeof(uint32_t), stream));
+    // Single 12-byte readback for converged pixels, remaining task count, and empty slot count.
+    __FAILURE_HANDLE(device_download(sampler->chunk_stats_staging, sampler->chunk_stats, 0, sizeof(uint32_t) * 3, stream));
     CUDA_FAILURE_HANDLE(cuStreamSynchronize(stream));
 
-    chunk_tasks       = *sampler->chunk_total_tasks_staging;
-    *converged_pixels = *sampler->converged_pixels_staging;
+    *converged_pixels = sampler->chunk_stats_staging[0];
+    chunk_tasks       = sampler->chunk_stats_staging[1];
+    empty_slots       = sampler->chunk_stats_staging[2];
   }
 
-  // Step 2: dynamically assign fresh pixels from the shared global Hilbert queue into any vacated/empty slots.
+  // Step 2: dynamically assign fresh pixels from the shared global Hilbert queue into any vacated/empty slots,
+  // capped so chunk_tasks stays within tasks_per_tile and avoids mid-chunk requeues that mix ray depths.
   uint32_t claimed_count = 0;
-  __FAILURE_HANDLE(adaptive_sampler_claim_error_threshold_blocks(
-    shared_sampler, device->index, sampler->slot_block_ids_staging, slot_count, &claimed_count));
+  if (empty_slots > 0 && chunk_tasks < tasks_per_tile) {
+    const uint32_t remaining_tasks = tasks_per_tile - chunk_tasks;
+    const uint32_t claim_fit       = remaining_tasks / clamped_initial_samples;
+    const uint32_t max_claim_count = min(empty_slots, (chunk_tasks > 0) ? claim_fit : max(1u, claim_fit));
+    if (max_claim_count > 0) {
+      __FAILURE_HANDLE(adaptive_sampler_claim_error_threshold_blocks(
+        shared_sampler, device->index, max_claim_count, sampler->slot_block_ids_staging, &claimed_count));
+    }
+  }
 
   if (claimed_count > 0) {
     sampler->has_occupied_slots = true;
-    __FAILURE_HANDLE(device_upload(sampler->slot_block_ids, sampler->slot_block_ids_staging, 0, sizeof(uint32_t) * slot_count, stream));
+    __FAILURE_HANDLE(
+      device_upload(sampler->claimed_block_ids, sampler->slot_block_ids_staging, 0, sizeof(uint32_t) * claimed_count, stream));
 
     KernelArgsAdaptiveSamplingComputeErrorThresholdChunk args;
     args.slot_count            = slot_count;
     args.block_grid_width      = sampler->render_width;
-    args.block_grid_height     = sampler->render_height;
     args.initial_samples       = clamped_initial_samples;
     args.init_only             = 1;
+    args.claimed_count         = claimed_count;
     args.error_threshold       = error_threshold;
+    args.src_claimed_block_ids = DEVICE_PTR(sampler->claimed_block_ids);
     args.dst_block_task_counts = DEVICE_PTR(sampler->stage_prefix_mips[0]);
-    args.dst_total_tasks       = DEVICE_PTR(sampler->chunk_total_tasks);
-    args.dst_converged_pixels  = DEVICE_PTR(sampler->converged_pixels);
+    args.chunk_stats           = DEVICE_PTR(sampler->chunk_stats);
 
     // Queue asynchronously with no second stream synchronize; exact added task count is known on the host.
     __FAILURE_HANDLE(kernel_execute_custom(
