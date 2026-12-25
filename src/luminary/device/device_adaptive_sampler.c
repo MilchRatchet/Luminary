@@ -484,10 +484,6 @@ static LuminaryResult _device_adaptive_sampler_free(DeviceAdaptiveSampler* sampl
     __FAILURE_HANDLE(device_free_staging(&sampler->slot_block_ids_staging));
   }
 
-  if (sampler->chunk_block_sample_counts) {
-    __FAILURE_HANDLE(device_free(&sampler->chunk_block_sample_counts));
-  }
-
   if (sampler->chunk_block_sample_offsets) {
     __FAILURE_HANDLE(device_free(&sampler->chunk_block_sample_offsets));
   }
@@ -624,9 +620,6 @@ LuminaryResult device_adaptive_sampler_update(
     if (sampler->slot_block_ids_staging) {
       __FAILURE_HANDLE(device_free_staging(&sampler->slot_block_ids_staging));
     }
-    if (sampler->chunk_block_sample_counts) {
-      __FAILURE_HANDLE(device_free(&sampler->chunk_block_sample_counts));
-    }
     if (sampler->chunk_block_sample_offsets) {
       __FAILURE_HANDLE(device_free(&sampler->chunk_block_sample_offsets));
     }
@@ -636,7 +629,6 @@ LuminaryResult device_adaptive_sampler_update(
       __FAILURE_HANDLE(device_malloc(&sampler->slot_block_ids, sizeof(uint32_t) * needed_chunk_blks));
       __FAILURE_HANDLE(
         device_malloc_staging(&sampler->slot_block_ids_staging, sizeof(uint32_t) * needed_chunk_blks, DEVICE_MEMORY_STAGING_FLAG_NONE));
-      __FAILURE_HANDLE(device_malloc(&sampler->chunk_block_sample_counts, sizeof(uint32_t) * needed_chunk_blks));
       __FAILURE_HANDLE(device_malloc(&sampler->chunk_block_sample_offsets, sizeof(uint32_t) * needed_chunk_blks));
 
       // Size prefix-sum hierarchy only to active slots rather than the full image.
@@ -697,7 +689,6 @@ LuminaryResult device_adaptive_sampler_get_device_buffer_ptrs(DeviceAdaptiveSamp
   ptrs->adaptive_sampling_block_sample_counts        = DEVICE_CUPTR(sampler->block_sample_counts);
   ptrs->adaptive_sampling_block_device_ids           = DEVICE_CUPTR(sampler->block_device_ids);
   ptrs->adaptive_sampling_slot_block_ids             = DEVICE_CUPTR(sampler->slot_block_ids);
-  ptrs->adaptive_sampling_chunk_block_sample_counts  = DEVICE_CUPTR(sampler->chunk_block_sample_counts);
   ptrs->adaptive_sampling_chunk_block_sample_offsets = DEVICE_CUPTR(sampler->chunk_block_sample_offsets);
 
   return LUMINARY_SUCCESS;

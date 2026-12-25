@@ -496,7 +496,6 @@ struct DevicePointers {
   uint32_t* LUM_RESTRICT adaptive_sampling_block_sample_counts;
   uint8_t* LUM_RESTRICT adaptive_sampling_block_device_ids;
   uint32_t* LUM_RESTRICT adaptive_sampling_slot_block_ids;
-  uint32_t* LUM_RESTRICT adaptive_sampling_chunk_block_sample_counts;
   uint32_t* LUM_RESTRICT adaptive_sampling_chunk_block_sample_offsets;
   // DeviceTextureManager
   const DeviceTextureObject* LUM_RESTRICT textures;

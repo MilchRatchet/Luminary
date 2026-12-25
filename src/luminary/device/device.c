@@ -1275,7 +1275,6 @@ LuminaryResult device_update_adaptive_sampling(Device* device, AdaptiveSampler* 
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_block_sample_counts, ptrs.adaptive_sampling_block_sample_counts);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_block_device_ids, ptrs.adaptive_sampling_block_device_ids);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_slot_block_ids, ptrs.adaptive_sampling_slot_block_ids);
-    DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_chunk_block_sample_counts, ptrs.adaptive_sampling_chunk_block_sample_counts);
     DEVICE_UPDATE_CONSTANT_MEMORY(ptrs.adaptive_sampling_chunk_block_sample_offsets, ptrs.adaptive_sampling_chunk_block_sample_offsets);
   }
 

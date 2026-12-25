@@ -219,7 +219,6 @@ LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const Kerne
       if (global_block != UINT32_MAX && __ldg(device.ptrs.adaptive_sampling_block_sample_counts + global_block) == 0) {
         q                                                               = min(args.initial_samples, MAX_NUM_GLOBAL_SAMPLES);
         device.ptrs.adaptive_sampling_chunk_block_sample_offsets[slot]  = 0;
-        device.ptrs.adaptive_sampling_chunk_block_sample_counts[slot]   = q;
         device.ptrs.adaptive_sampling_block_sample_counts[global_block] = q;
         args.dst_block_task_counts[slot]                                = q;
       }
@@ -278,7 +277,6 @@ LUMINARY_KERNEL void adaptive_sampling_compute_error_threshold_chunk(const Kerne
 
     device.ptrs.adaptive_sampling_slot_block_ids[slot]             = global_block;
     device.ptrs.adaptive_sampling_chunk_block_sample_offsets[slot] = n;
-    device.ptrs.adaptive_sampling_chunk_block_sample_counts[slot]  = q;
     if (q > 0) {
       device.ptrs.adaptive_sampling_block_sample_counts[global_block] = n + q;
     }

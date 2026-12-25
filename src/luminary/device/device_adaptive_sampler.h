@@ -71,7 +71,6 @@ struct DeviceAdaptiveSamplerDeviceBufferPtrs {
   CUdeviceptr adaptive_sampling_block_sample_counts;
   CUdeviceptr adaptive_sampling_block_device_ids;
   CUdeviceptr adaptive_sampling_slot_block_ids;
-  CUdeviceptr adaptive_sampling_chunk_block_sample_counts;
   CUdeviceptr adaptive_sampling_chunk_block_sample_offsets;
 } typedef DeviceAdaptiveSamplerDeviceBufferPtrs;
 
@@ -94,7 +93,6 @@ struct DeviceAdaptiveSampler {
   uint32_t allocated_chunk_blocks_count;
   DEVICE uint32_t* slot_block_ids;
   STAGING uint32_t* slot_block_ids_staging;
-  DEVICE uint32_t* chunk_block_sample_counts;
   DEVICE uint32_t* chunk_block_sample_offsets;
   DEVICE uint32_t* converged_pixels;
   STAGING uint32_t* converged_pixels_staging;
