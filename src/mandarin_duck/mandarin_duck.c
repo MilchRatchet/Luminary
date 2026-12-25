@@ -362,6 +362,9 @@ static void _mandarin_duck_run_mode_cli(MandarinDuck* duck) {
   if (path_length < 0 || (size_t) path_length >= sizeof(output_path))
     crash_message("Render output path is too long.");
 
+  LuminaryRenderStats render_stats;
+  LUM_FAILURE_HANDLE(luminary_host_get_render_stats(duck->host, &render_stats));
+
   LuminaryImageSaveArgs save_args = {.format = duck->cli_format, .jpeg_quality = 100};
   LUM_FAILURE_HANDLE(luminary_host_get_image(duck->host, output_handle, &save_args.image));
   LUM_FAILURE_HANDLE(luminary_path_create(&save_args.file_path));
@@ -369,6 +372,13 @@ static void _mandarin_duck_run_mode_cli(MandarinDuck* duck) {
   LUM_FAILURE_HANDLE(luminary_image_save(&save_args));
   LUM_FAILURE_HANDLE(luminary_path_destroy(&save_args.file_path));
   LUM_FAILURE_HANDLE(luminary_host_release_output(duck->host, output_handle));
+
+  if (duck->cli_use_final_frame && render_stats.final_frame.active) {
+    info_message(
+      "Adaptive sampling finished in %.3fs (GPU: %.3fs, %u chunks, %llu/%llu pixels converged).", render_stats.final_frame.elapsed_time,
+      save_args.image.meta_data.time, save_args.image.meta_data.sample_count,
+      (unsigned long long) render_stats.final_frame.converged_pixels, (unsigned long long) render_stats.final_frame.total_pixels);
+  }
 
   info_message("Saved %s (%u samples).", output_path, save_args.image.meta_data.sample_count);
 }
