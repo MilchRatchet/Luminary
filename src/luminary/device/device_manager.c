@@ -337,6 +337,8 @@ static LuminaryResult _device_manager_handle_scene_updates_queue_work(DeviceMana
     for (uint32_t device_id = 0; device_id < device_count; device_id++) {
       __FAILURE_HANDLE_CRITICAL(device_context_wait_for_abort_submission(device_manager->devices[device_id]->context));
     }
+
+    __FAILURE_HANDLE_CRITICAL(device_result_interface_clear_queued_results(device_manager->result_interface));
   }
 
   uint64_t current_entity = SCENE_ENTITY_GLOBAL_START;

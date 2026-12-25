@@ -106,6 +106,31 @@ LuminaryResult device_result_interface_set_pixel_count(
   return LUMINARY_SUCCESS;
 }
 
+LuminaryResult device_result_interface_clear_queued_results(DeviceResultInterface* interface) {
+  __CHECK_NULL_ARGUMENT(interface);
+
+  __FAILURE_HANDLE_LOCK_CRITICAL();
+  __FAILURE_HANDLE_CRITICAL(mutex_lock(interface->mutex));
+
+  uint32_t num_queued_results;
+  __FAILURE_HANDLE_CRITICAL(array_get_num_elements(interface->queued_results, &num_queued_results));
+
+  for (uint32_t result_id = 0; result_id < num_queued_results; result_id++) {
+    const DeviceResultMap map = interface->queued_results[result_id];
+    DeviceResultEntry* entry  = interface->allocated_results[map.device_id] + map.allocation_id;
+    entry->queued             = false;
+  }
+
+  __FAILURE_HANDLE_CRITICAL(array_clear(interface->queued_results));
+
+  __FAILURE_HANDLE_UNLOCK_CRITICAL();
+  __FAILURE_HANDLE(mutex_unlock(interface->mutex));
+
+  __FAILURE_HANDLE_CHECK_CRITICAL();
+
+  return LUMINARY_SUCCESS;
+}
+
 LuminaryResult device_result_interface_free_entries(DeviceResultInterface* interface, uint32_t device_id) {
   __CHECK_NULL_ARGUMENT(interface);
 
