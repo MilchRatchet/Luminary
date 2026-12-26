@@ -3,6 +3,7 @@
 - Never introduce new LumV5 versions on your own.
 - Never modify the README file.
 - Always run code format.
+- If you render something during feature development. Create an MD file presenting the rendered results.
 
 # Style guide
 
