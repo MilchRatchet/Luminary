@@ -1634,9 +1634,12 @@ LuminaryResult device_get_gbuffer_meta(Device* device, uint16_t x, uint16_t y, G
   }
 
   if (data_available == false) {
-    data->depth       = DEPTH_INVALID;
-    data->instance_id = 0xFFFFFFFF;
-    data->material_id = MATERIAL_ID_INVALID;
+    data->depth              = DEPTH_INVALID;
+    data->instance_id        = 0xFFFFFFFF;
+    data->material_id        = MATERIAL_ID_INVALID;
+    data->rel_hit_x_bfloat16 = 0;
+    data->rel_hit_y_bfloat16 = 0;
+    data->rel_hit_z_bfloat16 = 0;
 
     return LUMINARY_SUCCESS;
   }

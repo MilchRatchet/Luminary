@@ -59,7 +59,7 @@ LUMINARY_FUNCTION void optix_write_out_gbuffer_meta(const uint32_t task_base_add
   }
 
   vec3 rel_hit_pos = get_vector(0.0f, 0.0f, 0.0f);
-  if (depth < FLT_MAX) {
+  if (depth >= 0.0f && depth < FLT_MAX) {
     rel_hit_pos = scale_vector(task.ray, depth);
   }
 

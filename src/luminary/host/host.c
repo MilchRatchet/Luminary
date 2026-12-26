@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1342,14 +1343,29 @@ LuminaryResult luminary_host_get_pixel_info(Host* host, uint16_t x, uint16_t y, 
   GBufferMetaData meta_data;
   __FAILURE_HANDLE(device_get_gbuffer_meta(device, x, y, &meta_data));
 
+  const LuminaryVec3 rel_hit_pos = {
+    .x = _host_bfloat16_to_float32(meta_data.rel_hit_x_bfloat16),
+    .y = _host_bfloat16_to_float32(meta_data.rel_hit_y_bfloat16),
+    .z = _host_bfloat16_to_float32(meta_data.rel_hit_z_bfloat16)};
+
+  const bool depth_is_valid       = isfinite(meta_data.depth) && (meta_data.depth != DEPTH_INVALID);
+  const bool rel_hit_pos_is_valid = isfinite(rel_hit_pos.x) && isfinite(rel_hit_pos.y) && isfinite(rel_hit_pos.z);
+
   result->pixel_query_is_valid =
-    (meta_data.depth != DEPTH_INVALID) || (meta_data.instance_id != 0xFFFFFFFF) || (meta_data.material_id != MATERIAL_ID_INVALID);
-  result->depth         = meta_data.depth;
-  result->instance_id   = meta_data.instance_id;
-  result->material_id   = meta_data.material_id;
-  result->rel_hit_pos.x = _host_bfloat16_to_float32(meta_data.rel_hit_x_bfloat16);
-  result->rel_hit_pos.y = _host_bfloat16_to_float32(meta_data.rel_hit_y_bfloat16);
-  result->rel_hit_pos.z = _host_bfloat16_to_float32(meta_data.rel_hit_z_bfloat16);
+    rel_hit_pos_is_valid && (depth_is_valid || (meta_data.instance_id != 0xFFFFFFFF) || (meta_data.material_id != MATERIAL_ID_INVALID));
+
+  if (result->pixel_query_is_valid) {
+    result->depth       = depth_is_valid ? meta_data.depth : DEPTH_INVALID;
+    result->instance_id = meta_data.instance_id;
+    result->material_id = meta_data.material_id;
+    result->rel_hit_pos = rel_hit_pos;
+  }
+  else {
+    result->depth       = DEPTH_INVALID;
+    result->instance_id = 0xFFFFFFFF;
+    result->material_id = MATERIAL_ID_INVALID;
+    result->rel_hit_pos = (LuminaryVec3) {.x = 0.0f, .y = 0.0f, .z = 0.0f};
+  }
 
   return LUMINARY_SUCCESS;
 }
