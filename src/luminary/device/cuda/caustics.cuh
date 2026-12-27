@@ -68,7 +68,21 @@ LUMINARY_FUNCTION CausticsSamplingDomain caustics_get_domain_fast(const Material
   domain.edge1 = get_vector(0.0f, 0.0f, 0.0f);
   domain.edge2 = get_vector(0.0f, 0.0f, 0.0f);
 
-  domain.area = (is_valid) ? sample_sphere_solid_angle(device.sky.sun_pos, SKY_SUN_RADIUS, world_to_sky_transform(ctx.position)) : 0.0f;
+  domain.area = (is_valid) ? sample_sphere_solid_angle(device.sky.sun_pos, SKY_SUN_RADIUS, world_to_sky_transform(center)) : 0.0f;
+
+  if (is_valid && is_underwater) {
+    const float cos_air   = L.y;
+    const float cos_water = normalize_vector(sub_vector(center, ctx.position)).y;
+    if (cos_air > 0.0f && cos_water > 0.0f) {
+      const float inv_ior = 1.0f / device.ocean.refractive_index;
+      // Snell's law solid-angle Jacobian: dω_water / dω_air = (1 / η²) * (cos θ_air / cos θ_water)
+      domain.area *= (inv_ior * inv_ior) * (cos_air / cos_water);
+    }
+    else {
+      domain.valid = false;
+      domain.area  = 0.0f;
+    }
+  }
 
   return domain;
 }
@@ -194,21 +208,7 @@ LUMINARY_FUNCTION float caustics_sample_full(MaterialContext<TYPE> ctx, const ve
     }
   }
 
-  float connection_weight = ris_stratified_reservoir_get_sampling_weight(reservoir);
-
-  // Make no mistake. I do in fact have no idea what I am doing. So I just empirically gathered that these
-  // weights are correct (they are very unlikely to be correct). I will look into fixing this the moment
-  // I start caring.
-
-  // Inspired by the famous factor required for refraction when sampling importance. Note that one of the IOR is 1.0f.
-  connection_weight *= device.ocean.refractive_index * device.ocean.refractive_index;
-
-  if (IS_UNDERWATER) {
-    // ... and why not apply it again, we are just sampling some extra importance clearly. And a 2.0f for good measure.
-    connection_weight *= device.ocean.refractive_index * device.ocean.refractive_index * 2.0f;
-  }
-
-  return connection_weight;
+  return ris_stratified_reservoir_get_sampling_weight(reservoir);
 }
 
 template <MaterialType TYPE>
