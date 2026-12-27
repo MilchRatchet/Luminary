@@ -334,7 +334,7 @@ LUMINARY_FUNCTION LightSampleResult<MATERIAL_VOLUME> bridges_sample(
   if (light_dist == FLT_MAX || area < eps)
     return result;
 
-  RGBF light_color = mul_color(light_get_color(light), initial_attenuation);
+  RGBF light_color = mul_color(light_get_color(light, light_dir), initial_attenuation);
 
   // We sampled a point that emits no light, skip.
   if (color_importance(light_color) == 0.0f)

@@ -88,7 +88,7 @@ LUMINARY_FUNCTION void light_evaluate_candidate(
     }
   }
 
-  RGBF light_color = light_get_color(light);
+  RGBF light_color = light_get_color(light, ray);
 
   // TODO: When I improve the BSDF, I need to make sure that I handle correctly refraction BSDF sampled directions, they could be
   // incorrectly flagged as a reflection here or vice versa.

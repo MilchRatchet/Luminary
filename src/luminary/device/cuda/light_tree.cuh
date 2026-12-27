@@ -107,14 +107,20 @@ LUMINARY_FUNCTION LightTreeContext<MATERIAL_GEOMETRY> light_tree_context_init(co
   float diff_weight = 0.05f;
   float spec_weight = 0.95f;
   if ((ctx.params.flags & MATERIAL_FLAG_METALLIC) == 0) {
-    const float t     = 1.0f - NdotV;
-    const float t2    = t * t;
-    const float F     = fmaf(0.96f, t2 * t2 * t, 0.04f);
-    const RGBF albedo = material_get_color<MATERIAL_GEOMETRY_PARAM_ALBEDO>(ctx.params);
-    const float lum   = (1.0f / 3.0f) * (albedo.r + albedo.g + albedo.b);
-    const float denom = fmaf(1.0f - F, fmaxf(lum, 0.05f), F);
+    const float ior      = material_get_float<MATERIAL_GEOMETRY_PARAM_IOR>(ctx.params);
+    const float f0_sqrt  = (ior - 1.0f) / (ior + 1.0f);
+    const float f0       = f0_sqrt * f0_sqrt;
+    const float t        = 1.0f - NdotV;
+    const float t2       = t * t;
+    const float F        = f0 + (1.0f - f0) * (t2 * t2 * t);
+    const RGBF refl_col  = material_get_color<MATERIAL_GEOMETRY_PARAM_REFLECTION_COLOR>(ctx.params);
+    const float refl_lum = (1.0f / 3.0f) * (refl_col.r + refl_col.g + refl_col.b);
+    const RGBF albedo    = material_get_color<MATERIAL_GEOMETRY_PARAM_ALBEDO>(ctx.params);
+    const float lum      = (1.0f / 3.0f) * (albedo.r + albedo.g + albedo.b);
+    const float spec_f   = F * refl_lum;
+    const float denom    = (1.0f - F) * fmaxf(lum, 0.05f) + spec_f;
 
-    spec_weight = (F / denom) * (1.0f - alpha);
+    spec_weight = (denom > 0.0f) ? (spec_f / denom) * (1.0f - alpha) : 0.0f;
     diff_weight = 1.0f - spec_weight;
   }
 

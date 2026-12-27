@@ -1088,6 +1088,10 @@ LuminaryResult device_update_bsdf_lut(Device* device, const BSDFLUT* bsdf_lut) {
   __FAILURE_HANDLE(device_struct_texture_object_convert(device->bsdf_lut->specular, &bsdf_lut_glossy));
   DEVICE_UPDATE_CONSTANT_MEMORY(bsdf_lut_glossy, bsdf_lut_glossy);
 
+  DeviceTextureObject bsdf_lut_glossy_inv;
+  __FAILURE_HANDLE(device_struct_texture_object_convert(device->bsdf_lut->specular_inv, &bsdf_lut_glossy_inv));
+  DEVICE_UPDATE_CONSTANT_MEMORY(bsdf_lut_glossy_inv, bsdf_lut_glossy_inv);
+
   DeviceTextureObject bsdf_lut_dielectric;
   __FAILURE_HANDLE(device_struct_texture_object_convert(device->bsdf_lut->dielectric, &bsdf_lut_dielectric));
   DEVICE_UPDATE_CONSTANT_MEMORY(bsdf_lut_dielectric, bsdf_lut_dielectric);

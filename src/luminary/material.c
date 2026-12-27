@@ -7,12 +7,13 @@ LuminaryResult material_get_default(Material* material) {
 
   material->base_substrate           = LUMINARY_MATERIAL_BASE_SUBSTRATE_OPAQUE;
   material->albedo                   = (RGBF) {.r = 0.9f, .g = 0.9f, .b = 0.9f};
+  material->reflection_color         = (RGBF) {.r = 1.0f, .g = 1.0f, .b = 1.0f};
   material->opacity                  = 0.9f;
   material->emission                 = (RGBF) {.r = 0.0f, .g = 0.0f, .b = 0.0f};
   material->emission_scale           = 1.0f;
   material->roughness                = 0.7f;
   material->roughness_clamp          = 0.25f;
-  material->refraction_index         = 1.0f;
+  material->refraction_index         = 1.5f;
   material->emission_active          = false;
   material->thin_walled              = false;
   material->metallic                 = false;
@@ -80,6 +81,10 @@ LuminaryResult material_check_for_dirty(const Material* input, const Material* o
       else {
         __MATERIAL_DIRTY(metallic_tex);
       }
+      __MATERIAL_DIRTY(reflection_color.r);
+      __MATERIAL_DIRTY(reflection_color.g);
+      __MATERIAL_DIRTY(reflection_color.b);
+      __MATERIAL_DIRTY(refraction_index);
       break;
     case LUMINARY_MATERIAL_BASE_SUBSTRATE_TRANSLUCENT:
       __MATERIAL_DIRTY(refraction_index);

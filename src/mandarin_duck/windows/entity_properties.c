@@ -1282,12 +1282,16 @@ static void _window_entity_properties_material_action(Window* window, Display* d
     if (material.metallic_tex == 0xFFFF) {
       update_data |= _window_entity_properties_add_checkbox(data, "Metallic", &material.metallic);
     }
+    if (material.metallic == false) {
+      update_data |= _window_entity_properties_add_slider(
+        data, "Reflection Color", &material.reflection_color, ELEMENT_SLIDER_DATA_TYPE_RGB, 0.0f, 1.0f, 1.0f);
+    }
   }
 
   update_data |= _window_entity_properties_add_slider(
     data, "Roughness Clamp", &material.roughness_clamp, ELEMENT_SLIDER_DATA_TYPE_FLOAT, 0.0f, 1.0f, 1.0f);
 
-  if ((LuminaryMaterialBaseSubstrate) base_substrate == LUMINARY_MATERIAL_BASE_SUBSTRATE_TRANSLUCENT) {
+  if (((LuminaryMaterialBaseSubstrate) base_substrate == LUMINARY_MATERIAL_BASE_SUBSTRATE_TRANSLUCENT) || (material.metallic == false)) {
     update_data |=
       _window_entity_properties_add_slider(data, "IOR", &material.refraction_index, ELEMENT_SLIDER_DATA_TYPE_FLOAT, 1.0f, 3.0f, 1.0f);
   }

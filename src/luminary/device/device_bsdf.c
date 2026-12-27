@@ -14,7 +14,10 @@ LuminaryResult bsdf_lut_create(BSDFLUT** lut) {
   __FAILURE_HANDLE(host_malloc(&conductor_data, BSDF_LUT_SIZE * BSDF_LUT_SIZE * sizeof(uint16_t)));
 
   void* specular_data;
-  __FAILURE_HANDLE(host_malloc(&specular_data, BSDF_LUT_SIZE * BSDF_LUT_SIZE * sizeof(uint16_t)));
+  __FAILURE_HANDLE(host_malloc(&specular_data, BSDF_LUT_SIZE * BSDF_LUT_SIZE * BSDF_LUT_SIZE * sizeof(uint16_t)));
+
+  void* specular_inv_data;
+  __FAILURE_HANDLE(host_malloc(&specular_inv_data, BSDF_LUT_SIZE * BSDF_LUT_SIZE * BSDF_LUT_SIZE * sizeof(uint16_t)));
 
   void* dielectric_data;
   __FAILURE_HANDLE(host_malloc(&dielectric_data, BSDF_LUT_SIZE * BSDF_LUT_SIZE * BSDF_LUT_SIZE * sizeof(uint16_t)));
@@ -24,11 +27,14 @@ LuminaryResult bsdf_lut_create(BSDFLUT** lut) {
 
   __FAILURE_HANDLE(texture_create(&(*lut)->conductor));
   __FAILURE_HANDLE(texture_create(&(*lut)->specular));
+  __FAILURE_HANDLE(texture_create(&(*lut)->specular_inv));
   __FAILURE_HANDLE(texture_create(&(*lut)->dielectric));
   __FAILURE_HANDLE(texture_create(&(*lut)->dielectric_inv));
 
   __FAILURE_HANDLE(texture_fill((*lut)->conductor, BSDF_LUT_SIZE, BSDF_LUT_SIZE, 1, conductor_data, TEXTURE_DATA_TYPE_U16, 1));
-  __FAILURE_HANDLE(texture_fill((*lut)->specular, BSDF_LUT_SIZE, BSDF_LUT_SIZE, 1, specular_data, TEXTURE_DATA_TYPE_U16, 1));
+  __FAILURE_HANDLE(texture_fill((*lut)->specular, BSDF_LUT_SIZE, BSDF_LUT_SIZE, BSDF_LUT_SIZE, specular_data, TEXTURE_DATA_TYPE_U16, 1));
+  __FAILURE_HANDLE(
+    texture_fill((*lut)->specular_inv, BSDF_LUT_SIZE, BSDF_LUT_SIZE, BSDF_LUT_SIZE, specular_inv_data, TEXTURE_DATA_TYPE_U16, 1));
   __FAILURE_HANDLE(
     texture_fill((*lut)->dielectric, BSDF_LUT_SIZE, BSDF_LUT_SIZE, BSDF_LUT_SIZE, dielectric_data, TEXTURE_DATA_TYPE_U16, 1));
   __FAILURE_HANDLE(
@@ -41,6 +47,10 @@ LuminaryResult bsdf_lut_create(BSDFLUT** lut) {
   (*lut)->specular->wrap_mode_U = TEXTURE_WRAPPING_MODE_CLAMP;
   (*lut)->specular->wrap_mode_V = TEXTURE_WRAPPING_MODE_CLAMP;
   (*lut)->specular->wrap_mode_W = TEXTURE_WRAPPING_MODE_CLAMP;
+
+  (*lut)->specular_inv->wrap_mode_U = TEXTURE_WRAPPING_MODE_CLAMP;
+  (*lut)->specular_inv->wrap_mode_V = TEXTURE_WRAPPING_MODE_CLAMP;
+  (*lut)->specular_inv->wrap_mode_W = TEXTURE_WRAPPING_MODE_CLAMP;
 
   (*lut)->dielectric->wrap_mode_U = TEXTURE_WRAPPING_MODE_CLAMP;
   (*lut)->dielectric->wrap_mode_V = TEXTURE_WRAPPING_MODE_CLAMP;
@@ -62,7 +72,10 @@ static LuminaryResult _bsdf_lut_generate_lut(BSDFLUT* lut, DeviceBSDFLUT* device
   __FAILURE_HANDLE(device_malloc(&conductor_data, BSDF_LUT_SIZE * BSDF_LUT_SIZE * sizeof(uint16_t)));
 
   DEVICE uint16_t* specular_data;
-  __FAILURE_HANDLE(device_malloc(&specular_data, BSDF_LUT_SIZE * BSDF_LUT_SIZE * sizeof(uint16_t)));
+  __FAILURE_HANDLE(device_malloc(&specular_data, BSDF_LUT_SIZE * BSDF_LUT_SIZE * BSDF_LUT_SIZE * sizeof(uint16_t)));
+
+  DEVICE uint16_t* specular_inv_data;
+  __FAILURE_HANDLE(device_malloc(&specular_inv_data, BSDF_LUT_SIZE * BSDF_LUT_SIZE * BSDF_LUT_SIZE * sizeof(uint16_t)));
 
   DEVICE uint16_t* dielectric_data;
   __FAILURE_HANDLE(device_malloc(&dielectric_data, BSDF_LUT_SIZE * BSDF_LUT_SIZE * BSDF_LUT_SIZE * sizeof(uint16_t)));
@@ -75,6 +88,7 @@ static LuminaryResult _bsdf_lut_generate_lut(BSDFLUT* lut, DeviceBSDFLUT* device
 
   KernelArgsBSDFGenerateGlossyLUT glossy_lut_args;
   glossy_lut_args.dst           = DEVICE_PTR(specular_data);
+  glossy_lut_args.dst_inv       = DEVICE_PTR(specular_inv_data);
   glossy_lut_args.src_energy_ss = DEVICE_PTR(conductor_data);
 
   KernelArgsBSDFGenerateDielectricLUT dielectric_lut_args;
@@ -92,8 +106,10 @@ static LuminaryResult _bsdf_lut_generate_lut(BSDFLUT* lut, DeviceBSDFLUT* device
 
   __FAILURE_HANDLE(
     device_download(lut->conductor->data, conductor_data, 0, sizeof(uint16_t) * BSDF_LUT_SIZE * BSDF_LUT_SIZE, device->stream_main));
-  __FAILURE_HANDLE(
-    device_download(lut->specular->data, specular_data, 0, sizeof(uint16_t) * BSDF_LUT_SIZE * BSDF_LUT_SIZE, device->stream_main));
+  __FAILURE_HANDLE(device_download(
+    lut->specular->data, specular_data, 0, sizeof(uint16_t) * BSDF_LUT_SIZE * BSDF_LUT_SIZE * BSDF_LUT_SIZE, device->stream_main));
+  __FAILURE_HANDLE(device_download(
+    lut->specular_inv->data, specular_inv_data, 0, sizeof(uint16_t) * BSDF_LUT_SIZE * BSDF_LUT_SIZE * BSDF_LUT_SIZE, device->stream_main));
   __FAILURE_HANDLE(device_download(
     lut->dielectric->data, dielectric_data, 0, BSDF_LUT_SIZE * BSDF_LUT_SIZE * BSDF_LUT_SIZE * sizeof(uint16_t), device->stream_main));
   __FAILURE_HANDLE(device_download(
@@ -102,6 +118,7 @@ static LuminaryResult _bsdf_lut_generate_lut(BSDFLUT* lut, DeviceBSDFLUT* device
 
   __FAILURE_HANDLE(device_free(&conductor_data));
   __FAILURE_HANDLE(device_free(&specular_data));
+  __FAILURE_HANDLE(device_free(&specular_inv_data));
   __FAILURE_HANDLE(device_free(&dielectric_data));
   __FAILURE_HANDLE(device_free(&dielectric_inv_data));
 
@@ -129,6 +146,10 @@ LuminaryResult bsdf_lut_destroy(BSDFLUT** lut) {
 
   if ((*lut)->specular) {
     __FAILURE_HANDLE(texture_destroy(&(*lut)->specular));
+  }
+
+  if ((*lut)->specular_inv) {
+    __FAILURE_HANDLE(texture_destroy(&(*lut)->specular_inv));
   }
 
   if ((*lut)->dielectric) {
@@ -166,6 +187,10 @@ DEVICE_CTX_FUNC LuminaryResult device_bsdf_lut_update(DeviceBSDFLUT* lut, Device
     __FAILURE_HANDLE(device_texture_destroy(&lut->specular));
   }
 
+  if (lut->specular_inv) {
+    __FAILURE_HANDLE(device_texture_destroy(&lut->specular_inv));
+  }
+
   if (lut->dielectric) {
     __FAILURE_HANDLE(device_texture_destroy(&lut->dielectric));
   }
@@ -176,6 +201,7 @@ DEVICE_CTX_FUNC LuminaryResult device_bsdf_lut_update(DeviceBSDFLUT* lut, Device
 
   __FAILURE_HANDLE(device_texture_create(&lut->conductor, source_lut->conductor, device, device->stream_main));
   __FAILURE_HANDLE(device_texture_create(&lut->specular, source_lut->specular, device, device->stream_main));
+  __FAILURE_HANDLE(device_texture_create(&lut->specular_inv, source_lut->specular_inv, device, device->stream_main));
   __FAILURE_HANDLE(device_texture_create(&lut->dielectric, source_lut->dielectric, device, device->stream_main));
   __FAILURE_HANDLE(device_texture_create(&lut->dielectric_inv, source_lut->dielectric_inv, device, device->stream_main));
 
@@ -191,6 +217,10 @@ DEVICE_CTX_FUNC LuminaryResult device_bsdf_lut_destroy(DeviceBSDFLUT** lut) {
 
   if ((*lut)->specular) {
     __FAILURE_HANDLE(device_texture_destroy(&(*lut)->specular));
+  }
+
+  if ((*lut)->specular_inv) {
+    __FAILURE_HANDLE(device_texture_destroy(&(*lut)->specular_inv));
   }
 
   if ((*lut)->dielectric) {

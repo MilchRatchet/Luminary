@@ -226,13 +226,10 @@ struct DeviceMaterialCompressed {
   uint8_t flags;
   uint8_t roughness_clamp;
   uint16_t metallic_tex;
-  uint16_t roughness;
-  uint16_t refraction_index;
+  uint32_t roughness_ior_opacity;
 
-  uint16_t albedo_r;
-  uint16_t albedo_g;
-  uint16_t albedo_b;
-  uint16_t opacity;
+  uint32_t albedo_rgb;
+  uint32_t reflection_rgb;
 
   uint16_t emission_r;
   uint16_t emission_g;
@@ -253,6 +250,7 @@ struct DeviceMaterial {
   float refraction_index;
 
   RGBAF albedo;
+  RGBF reflection_color;
   RGBF emission;
   float emission_scale;
 

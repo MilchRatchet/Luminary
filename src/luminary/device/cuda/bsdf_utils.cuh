@@ -461,8 +461,14 @@ LUMINARY_FUNCTION RGBF bsdf_conductor(
   return add_color(ss_term_with_fresnel, ms_term_with_fresnel);
 }
 
-LUMINARY_FUNCTION float bsdf_glossy_directional_albedo(const float NdotV, const float roughness) {
-  return tex2D<float>(device.bsdf_lut_glossy.handle, NdotV, roughness);
+LUMINARY_FUNCTION float bsdf_glossy_directional_albedo(const float NdotV, const float roughness, const float ior) {
+  const bool use_inv = (ior > 1.0f);
+
+  const float ior_tex_coord = use_inv ? (ior - 1.0f) * 0.5f : (1.0f / ior - 1.0f) * 0.5f;
+
+  const DeviceTextureHandle handle = use_inv ? device.bsdf_lut_glossy_inv.handle : device.bsdf_lut_glossy.handle;
+
+  return tex3D<float>(handle, NdotV, roughness, ior_tex_coord);
 }
 
 LUMINARY_FUNCTION RGBF bsdf_glossy(
@@ -476,6 +482,7 @@ LUMINARY_FUNCTION RGBF bsdf_glossy(
   if ((params.flags & MATERIAL_FLAG_METALLIC) != 0)
     return splat_color(0.0f);
 
+  const float ior       = material_get_float<MATERIAL_GEOMETRY_PARAM_IOR>(params);
   const float roughness = material_get_float<MATERIAL_GEOMETRY_PARAM_ROUGHNESS>(params);
 
   float ss_term;
@@ -519,15 +526,13 @@ LUMINARY_FUNCTION RGBF bsdf_glossy(
       break;
   };
 
-  const RGBF albedo = material_get_color<MATERIAL_GEOMETRY_PARAM_ALBEDO>(params);
+  const RGBF albedo           = material_get_color<MATERIAL_GEOMETRY_PARAM_ALBEDO>(params);
+  const RGBF reflection_color = material_get_color<MATERIAL_GEOMETRY_PARAM_REFLECTION_COLOR>(params);
 
   const float conductor_directional_albedo = bsdf_conductor_directional_albedo(ctx.NdotV, roughness);
-  const float glossy_directional_albedo    = bsdf_glossy_directional_albedo(ctx.NdotV, roughness);
+  const float glossy_directional_albedo    = bsdf_glossy_directional_albedo(ctx.NdotV, roughness, ior);
 
-  const RGBF f0_glossy      = get_color(0.04f, 0.04f, 0.04f);
-  const RGBF fresnel_glossy = bsdf_fresnel_schlick(f0_glossy, bsdf_shadowed_F90(f0_glossy), ctx.HdotV);
-
-  const RGBF ss_term_with_fresnel = scale_color(fresnel_glossy, ss_term / conductor_directional_albedo);
+  const RGBF ss_term_with_fresnel = scale_color(reflection_color, ctx.fresnel_dielectric * (ss_term / conductor_directional_albedo));
   const RGBF diff_term_with_color = scale_color(albedo, diff_term * (1.0f - glossy_directional_albedo));
 
   return add_color(ss_term_with_fresnel, diff_term_with_color);

@@ -602,6 +602,7 @@ struct DeviceConstantMemory {
   // DEVICE_CONSTANT_MEMORY_MEMBER_BSDF_LUT_TEX
   DeviceTextureObject bsdf_lut_conductor;
   DeviceTextureObject bsdf_lut_glossy;
+  DeviceTextureObject bsdf_lut_glossy_inv;
   DeviceTextureObject bsdf_lut_dielectric;
   DeviceTextureObject bsdf_lut_dielectric_inv;
   // DEVICE_CONSTANT_MEMORY_MEMBER_CLOUD_NOISE_TEX

@@ -249,7 +249,35 @@ LUMINARY_FUNCTION bool light_triangle_sample_finalize_bridges(
   return success;
 }
 
-LUMINARY_FUNCTION RGBF light_get_color(TriangleLight& triangle) {
+LUMINARY_FUNCTION float light_fresnel_dielectric(const float NdotV, const float ior) {
+  const float sin_t2 = ior * ior * (1.0f - NdotV * NdotV);
+  if (sin_t2 >= 1.0f)
+    return 1.0f;
+
+  const float NdotT = sqrtf(1.0f - sin_t2);
+
+  const float s_pol_term1 = ior * NdotV;
+  const float s_pol_term2 = NdotT;
+
+  const float p_pol_term1 = ior * NdotT;
+  const float p_pol_term2 = NdotV;
+
+  const float s_denom = s_pol_term1 + s_pol_term2;
+  const float p_denom = p_pol_term1 + p_pol_term2;
+
+  if (s_denom <= 0.0f || p_denom <= 0.0f)
+    return 1.0f;
+
+  float reflection_s_pol = (s_pol_term1 - s_pol_term2) / s_denom;
+  float reflection_p_pol = (p_pol_term1 - p_pol_term2) / p_denom;
+
+  reflection_s_pol *= reflection_s_pol;
+  reflection_p_pol *= reflection_p_pol;
+
+  return __saturatef(0.5f * (reflection_s_pol + reflection_p_pol));
+}
+
+LUMINARY_FUNCTION RGBF light_get_color(TriangleLight& triangle, const vec3 ray) {
   RGBF color = splat_color(0.0f);
 
   const DeviceMaterial mat = load_material(device.ptrs.materials, triangle.material_id);
@@ -281,7 +309,16 @@ LUMINARY_FUNCTION RGBF light_get_color(TriangleLight& triangle) {
       alpha = mat.albedo.a;
     }
 
-    color = scale_color(color, alpha);
+    float scale = alpha;
+    if ((mat.flags & DEVICE_MATERIAL_FLAG_METALLIC) == 0) {
+      const vec3 normal   = normalize_vector(cross_product(triangle.edge1, triangle.edge2));
+      const float NdotV   = fabsf(dot_product(normal, ray));
+      const float ior     = 1.0f / mat.refraction_index;
+      const float fresnel = light_fresnel_dielectric(NdotV, ior);
+      scale *= (1.0f - fresnel);
+    }
+
+    color = scale_color(color, scale);
   }
 
   return color;

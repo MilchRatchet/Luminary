@@ -185,11 +185,22 @@ LUMINARY_FUNCTION MaterialContextGeometry geometry_get_context(
   const float other_ior    = medium_stack_ior_peek(medium, refraction_is_inside);
   const uint16_t volume_id = medium_stack_volume_peek(medium, false);
 
-  const float ior_in  = (refraction_is_inside) ? mat.refraction_index : other_ior;
-  const float ior_out = (refraction_is_inside) ? other_ior : mat.refraction_index;
+  const bool flip_ior = refraction_is_inside && MATERIAL_IS_SUBSTRATE_TRANSLUCENT(mat_flags);
+
+  const float ior_in  = flip_ior ? mat.refraction_index : other_ior;
+  const float ior_out = flip_ior ? other_ior : mat.refraction_index;
+  const float ior     = ior_in / ior_out;
+
+  if (include_emission && color_any(emission) && ((mat_flags & MATERIAL_FLAG_METALLIC) == 0)) {
+    bool total_reflection;
+    const vec3 V_local           = neg_vector(ray);
+    const vec3 refraction_vector = refract_vector(V_local, normal, ior, total_reflection);
+    const float fresnel          = (total_reflection) ? 1.0f : bsdf_fresnel(normal, V_local, refraction_vector, ior);
+    emission                     = scale_color(emission, 1.0f - fresnel);
+  }
 
   // If we have a translucent substrate and the IOR change is within some small threshold, treat the material as fully transparent.
-  if (MATERIAL_IS_SUBSTRATE_TRANSLUCENT(mat_flags) && (fabsf(1.0f - ior_in / ior_out) < 1e-4f)) {
+  if (MATERIAL_IS_SUBSTRATE_TRANSLUCENT(mat_flags) && (fabsf(1.0f - ior) < 1e-4f)) {
     // Fudge the albedo to be a blend between the transparent color and the refraction color.
     if ((mat_flags & MATERIAL_FLAG_COLORED_TRANSPARENCY) == 0) {
       albedo.r = lerp(1.0f, albedo.r, albedo.a);
@@ -213,6 +224,7 @@ LUMINARY_FUNCTION MaterialContextGeometry geometry_get_context(
   ctx.params.flags = mat_flags;
 
   material_set_color<MATERIAL_GEOMETRY_PARAM_ALBEDO>(ctx.params, opaque_color(albedo));
+  material_set_color<MATERIAL_GEOMETRY_PARAM_REFLECTION_COLOR>(ctx.params, mat.reflection_color);
   material_set_float<MATERIAL_GEOMETRY_PARAM_OPACITY>(ctx.params, albedo.a);
   material_set_float<MATERIAL_GEOMETRY_PARAM_ROUGHNESS>(ctx.params, roughness);
   material_set_float<MATERIAL_GEOMETRY_PARAM_IOR>(ctx.params, ior_in / ior_out);

@@ -9,6 +9,7 @@ struct Device typedef Device;
 struct BSDFLUT {
   Texture* conductor;
   Texture* specular;
+  Texture* specular_inv;
   Texture* dielectric;
   Texture* dielectric_inv;
 } typedef BSDFLUT;
@@ -16,6 +17,7 @@ struct BSDFLUT {
 struct DeviceBSDFLUT {
   DeviceTexture* conductor;
   DeviceTexture* specular;
+  DeviceTexture* specular_inv;
   DeviceTexture* dielectric;
   DeviceTexture* dielectric_inv;
 } typedef DeviceBSDFLUT;

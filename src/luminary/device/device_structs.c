@@ -308,6 +308,10 @@ static uint16_t _device_struct_convert_float01_to_uint16(const float f) {
   return (uint16_t) (f * 0xFFFFu + 0.5f);
 }
 
+static uint32_t _device_struct_convert_float01_to_uint10(const float f) {
+  return (uint32_t) (fminf(fmaxf(f, 0.0f), 1.0f) * 0x3FF + 0.5f);
+}
+
 static uint16_t _device_struct_convert_float_to_uint16(const float f) {
   const uint32_t data = *(uint32_t*) &f;
 
@@ -341,8 +345,20 @@ LuminaryResult device_struct_material_convert(const Material* material, DeviceMa
 
   device_material->roughness_clamp = _device_struct_convert_float01_to_uint16(material->roughness_clamp) >> 8;
 
-  device_material->roughness        = _device_struct_convert_float01_to_uint16(material->roughness);
-  device_material->refraction_index = _device_struct_convert_float01_to_uint16(0.5f * (material->refraction_index - 1.0f));
+  const uint32_t roughness_q             = _device_struct_convert_float01_to_uint10(material->roughness);
+  const uint32_t ior_q                   = _device_struct_convert_float01_to_uint10(0.5f * (material->refraction_index - 1.0f));
+  const uint32_t opacity_q               = _device_struct_convert_float01_to_uint10(material->opacity);
+  device_material->roughness_ior_opacity = roughness_q | (ior_q << 10) | (opacity_q << 20);
+
+  const uint32_t albedo_r_q   = _device_struct_convert_float01_to_uint10(material->albedo.r);
+  const uint32_t albedo_g_q   = _device_struct_convert_float01_to_uint10(material->albedo.g);
+  const uint32_t albedo_b_q   = _device_struct_convert_float01_to_uint10(material->albedo.b);
+  device_material->albedo_rgb = albedo_r_q | (albedo_g_q << 10) | (albedo_b_q << 20);
+
+  const uint32_t refl_r_q         = _device_struct_convert_float01_to_uint10(material->reflection_color.r);
+  const uint32_t refl_g_q         = _device_struct_convert_float01_to_uint10(material->reflection_color.g);
+  const uint32_t refl_b_q         = _device_struct_convert_float01_to_uint10(material->reflection_color.b);
+  device_material->reflection_rgb = refl_r_q | (refl_g_q << 10) | (refl_b_q << 20);
 
   RGBF emission                      = material->emission;
   const float emission_normalization = 1.0f / fminf(fmaxf(fmaxf(emission.r, emission.g), emission.b) + 1.0f, (float) 0xFFFFu);
@@ -350,10 +366,6 @@ LuminaryResult device_struct_material_convert(const Material* material, DeviceMa
   emission.g *= emission_normalization;
   emission.b *= emission_normalization;
 
-  device_material->albedo_r       = _device_struct_convert_float01_to_uint16(material->albedo.r);
-  device_material->albedo_g       = _device_struct_convert_float01_to_uint16(material->albedo.g);
-  device_material->albedo_b       = _device_struct_convert_float01_to_uint16(material->albedo.b);
-  device_material->opacity        = _device_struct_convert_float01_to_uint16(material->opacity);
   device_material->emission_r     = _device_struct_convert_float01_to_uint16(emission.r);
   device_material->emission_g     = _device_struct_convert_float01_to_uint16(emission.g);
   device_material->emission_b     = _device_struct_convert_float01_to_uint16(emission.b);

@@ -30,6 +30,7 @@ struct KernelArgsBSDFGenerateSSLUT {
 
 struct KernelArgsBSDFGenerateGlossyLUT {
   uint16_t* dst;
+  uint16_t* dst_inv;
   const uint16_t* src_energy_ss;
 } typedef KernelArgsBSDFGenerateGlossyLUT;
 

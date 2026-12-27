@@ -366,6 +366,7 @@ struct LumBuiltinTexture {
 struct LumBuiltinMaterial {
   LuminaryMaterialBaseSubstrate base_substrate;
   LuminaryRGBF albedo;
+  LuminaryRGBF reflection_color;
   float opacity;
   LuminaryRGBF emission;
   float emission_scale;

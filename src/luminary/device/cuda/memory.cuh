@@ -497,37 +497,49 @@ LUMINARY_FUNCTION DeviceMaterial load_material(const DeviceMaterialCompressed* d
   const float4 v0   = __ldg(ptr + 0);
   const float4 v1   = __ldg(ptr + 1);
 
+  const uint32_t v0_x = __float_as_uint(v0.x);
+  const uint32_t v0_y = __float_as_uint(v0.y);
+  const uint32_t v0_z = __float_as_uint(v0.z);
+  const uint32_t v0_w = __float_as_uint(v0.w);
+
   DeviceMaterial mat;
-  mat.flags            = __float_as_uint(v0.x) & 0x00FF;
-  mat.roughness_clamp  = normed_float_unpack(__float_as_uint(v0.x) & 0xFF00);
-  mat.metallic_tex     = __float_as_uint(v0.x) >> 16;
-  mat.roughness        = normed_float_unpack(__float_as_uint(v0.y) & 0xFFFF);
-  mat.refraction_index = normed_float_unpack(__float_as_uint(v0.y) >> 16) * 2.0f + 1.0f;
-  mat.albedo.r         = normed_float_unpack(__float_as_uint(v0.z) & 0xFFFF);
-  mat.albedo.g         = normed_float_unpack(__float_as_uint(v0.z) >> 16);
-  mat.albedo.b         = normed_float_unpack(__float_as_uint(v0.w) & 0xFFFF);
-  mat.albedo.a         = normed_float_unpack(__float_as_uint(v0.w) >> 16);
-  mat.emission.r       = normed_float_unpack(__float_as_uint(v1.x) & 0xFFFF);
-  mat.emission.g       = normed_float_unpack(__float_as_uint(v1.x) >> 16);
-  mat.emission.b       = normed_float_unpack(__float_as_uint(v1.y) & 0xFFFF);
-  mat.emission_scale   = unsigned_float_unpack(__float_as_uint(v1.y) >> 16);
-  mat.albedo_tex       = __float_as_uint(v1.z) & 0xFFFF;
-  mat.luminance_tex    = __float_as_uint(v1.z) >> 16;
-  mat.roughness_tex    = __float_as_uint(v1.w) & 0xFFFF;
-  mat.normal_tex       = __float_as_uint(v1.w) >> 16;
+  mat.flags              = v0_x & 0x00FF;
+  mat.roughness_clamp    = normed_float_unpack(v0_x & 0xFF00);
+  mat.metallic_tex       = v0_x >> 16;
+  mat.roughness          = (v0_y & 0x3FF) * (1.0f / 0x3FF);
+  mat.refraction_index   = ((v0_y >> 10) & 0x3FF) * (2.0f / 0x3FF) + 1.0f;
+  mat.albedo.a           = ((v0_y >> 20) & 0x3FF) * (1.0f / 0x3FF);
+  mat.albedo.r           = (v0_z & 0x3FF) * (1.0f / 0x3FF);
+  mat.albedo.g           = ((v0_z >> 10) & 0x3FF) * (1.0f / 0x3FF);
+  mat.albedo.b           = ((v0_z >> 20) & 0x3FF) * (1.0f / 0x3FF);
+  mat.reflection_color.r = (v0_w & 0x3FF) * (1.0f / 0x3FF);
+  mat.reflection_color.g = ((v0_w >> 10) & 0x3FF) * (1.0f / 0x3FF);
+  mat.reflection_color.b = ((v0_w >> 20) & 0x3FF) * (1.0f / 0x3FF);
+  mat.emission.r         = normed_float_unpack(__float_as_uint(v1.x) & 0xFFFF);
+  mat.emission.g         = normed_float_unpack(__float_as_uint(v1.x) >> 16);
+  mat.emission.b         = normed_float_unpack(__float_as_uint(v1.y) & 0xFFFF);
+  mat.emission_scale     = unsigned_float_unpack(__float_as_uint(v1.y) >> 16);
+  mat.albedo_tex         = __float_as_uint(v1.z) & 0xFFFF;
+  mat.luminance_tex      = __float_as_uint(v1.z) >> 16;
+  mat.roughness_tex      = __float_as_uint(v1.w) & 0xFFFF;
+  mat.normal_tex         = __float_as_uint(v1.w) >> 16;
 
   return mat;
 }
 
 LUMINARY_FUNCTION RGBAF load_material_albedo(const DeviceMaterialCompressed* data, const uint32_t offset) {
   const float2* ptr = (float2*) (data + offset);
-  const float2 v    = __ldg(ptr + 1);
+  const float2 v    = __ldg(ptr + 0);
+  const float vz    = __ldg((const float*) (data + offset) + 2);
+
+  const uint32_t vy = __float_as_uint(v.y);
+  const uint32_t wz = __float_as_uint(vz);
 
   RGBAF albedo;
-  albedo.r = normed_float_unpack(__float_as_uint(v.x) & 0xFFFF);
-  albedo.g = normed_float_unpack(__float_as_uint(v.x) >> 16);
-  albedo.b = normed_float_unpack(__float_as_uint(v.y) & 0xFFFF);
-  albedo.a = normed_float_unpack(__float_as_uint(v.y) >> 16);
+  albedo.r = (wz & 0x3FF) * (1.0f / 0x3FF);
+  albedo.g = ((wz >> 10) & 0x3FF) * (1.0f / 0x3FF);
+  albedo.b = ((wz >> 20) & 0x3FF) * (1.0f / 0x3FF);
+  albedo.a = ((vy >> 20) & 0x3FF) * (1.0f / 0x3FF);
 
   return albedo;
 }

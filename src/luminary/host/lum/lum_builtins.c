@@ -416,6 +416,7 @@ static const LumBuiltinTypeMember _lum_builtin_member_particles[] = {
 static const LumBuiltinTypeMember _lum_builtin_member_material[] = {
   _LUM_BUILTIN_MEMBER(LumBuiltinMaterial, base_substrate, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinMaterial, albedo, 1, LUM_VERSION_CURRENT),
+  _LUM_BUILTIN_MEMBER(LumBuiltinMaterial, reflection_color, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinMaterial, opacity, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinMaterial, emission, 1, LUM_VERSION_CURRENT),
   _LUM_BUILTIN_MEMBER(LumBuiltinMaterial, emission_scale, 1, LUM_VERSION_CURRENT),
@@ -896,12 +897,13 @@ LuminaryResult lum_builtin_material_init(LumBuiltinMaterial* material, uint32_t 
 
   material->base_substrate           = LUMINARY_MATERIAL_BASE_SUBSTRATE_OPAQUE;
   material->albedo                   = (RGBF) {.r = 0.9f, .g = 0.9f, .b = 0.9f};
+  material->reflection_color         = (RGBF) {.r = 0.8f, .g = 0.8f, .b = 0.8f};
   material->opacity                  = 0.9f;
   material->emission                 = (RGBF) {.r = 0.0f, .g = 0.0f, .b = 0.0f};
   material->emission_scale           = 1.0f;
   material->roughness                = 0.7f;
   material->roughness_clamp          = 0.25f;
-  material->refraction_index         = 1.0f;
+  material->refraction_index         = 1.5f;
   material->emission_active          = false;
   material->thin_walled              = false;
   material->metallic                 = false;
@@ -1237,6 +1239,7 @@ LuminaryResult lum_builtin_material_convert(const LumBuiltinMaterial* material, 
 
   dst_material->base_substrate           = material->base_substrate;
   dst_material->albedo                   = material->albedo;
+  dst_material->reflection_color         = material->reflection_color;
   dst_material->opacity                  = material->opacity;
   dst_material->emission                 = material->emission;
   dst_material->emission_scale           = material->emission_scale;
@@ -1522,6 +1525,7 @@ LuminaryResult lum_builtin_material_serialize(const LuminaryMaterial* material, 
 
   dst_material->base_substrate           = material->base_substrate;
   dst_material->albedo                   = material->albedo;
+  dst_material->reflection_color         = material->reflection_color;
   dst_material->opacity                  = material->opacity;
   dst_material->emission                 = material->emission;
   dst_material->emission_scale           = material->emission_scale;

@@ -423,6 +423,7 @@ enum LuminaryMaterialBaseSubstrate {
 LUMINARY_API struct LuminaryMaterial {
   LuminaryMaterialBaseSubstrate base_substrate;
   LuminaryRGBF albedo;
+  LuminaryRGBF reflection_color;
   float opacity;
   LuminaryRGBF emission;
   float emission_scale;

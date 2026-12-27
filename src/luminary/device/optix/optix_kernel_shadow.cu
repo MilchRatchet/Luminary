@@ -150,7 +150,7 @@ LUMINARY_FUNCTION ShadowTraceTask shadow_prepare_bsdf_shadow_task(
   if (light_triangle_sample_finalize_dist_and_uvs(triangle_light, light_uv_packed, trace_origin, direct_light_task.ray, dist) == false)
     return shadow_task;
 
-  light_color = light_get_color(triangle_light);
+  light_color = light_get_color(triangle_light, direct_light_task.ray);
 
   const float mis_weight = mis_compute_weight_gi(
     trace_origin, triangle_light, light_color, dist, direct_light_task.sampling_probability, direct_light_task.light_tree_root_sum);
