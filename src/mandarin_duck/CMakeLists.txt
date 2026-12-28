@@ -44,6 +44,10 @@ target_link_libraries(LuminaryMD PRIVATE SDL3::SDL3)
 target_link_libraries(LuminaryMD PRIVATE SDL3_ttf::SDL3_ttf)
 target_link_libraries(LuminaryMD PRIVATE Luminary::Library)
 
+if(WIN32)
+  target_link_libraries(LuminaryMD PRIVATE dwmapi)
+endif()
+
 #=============================================================
 # Configure
 #=============================================================

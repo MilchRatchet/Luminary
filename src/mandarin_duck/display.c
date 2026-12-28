@@ -1,6 +1,10 @@
 #include <limits.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <dwmapi.h>
+#endif
+
 #include "display_internal.h"
 
 #define DISPLAY_SCREEN_MARGIN 10
@@ -125,6 +129,27 @@ static void _display_set_hittest(Display* display, bool enable) {
   SDL_SetWindowHitTest(display->sdl_window, (SDL_HitTest) enable ? _display_sdl_hittestcallback : 0, (void*) display);
 }
 
+static void _display_enable_rounded_corners(Display* display) {
+#ifdef _WIN32
+  HWND hwnd = (HWND) SDL_GetPointerProperty(SDL_GetWindowProperties(display->sdl_window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+  if (hwnd != NULL) {
+#ifdef DWMWA_WINDOW_CORNER_PREFERENCE
+    const DWM_WINDOW_CORNER_PREFERENCE preference = DWMWCP_ROUND;
+    const HRESULT result = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &preference, sizeof(preference));
+#else
+    // DWMWA_WINDOW_CORNER_PREFERENCE (33) = DWMWCP_ROUND (2), Windows 11+
+    const DWORD attribute  = 33;
+    const DWORD preference = 2;
+    const HRESULT result   = DwmSetWindowAttribute(hwnd, attribute, &preference, sizeof(preference));
+#endif
+    if (FAILED(result))
+      warn_message("Failed to enable rounded window corners (HRESULT 0x%08lX).", (unsigned long) result);
+  }
+#else
+  MD_UNUSED(display);
+#endif
+}
+
 void display_create(Display** _display, uint32_t requested_window_width, uint32_t requested_window_height) {
   MD_CHECK_NULL_ARGUMENT(_display);
 
@@ -162,6 +187,8 @@ void display_create(Display** _display, uint32_t requested_window_width, uint32_
   if (display->sdl_window == NULL) {
     crash_message("Failed to create SDL_Window.");
   }
+
+  _display_enable_rounded_corners(display);
 
   keyboard_state_create(&display->keyboard_state);
   mouse_state_create(&display->mouse_state);
