@@ -1,6 +1,7 @@
 #include "mesh.h"
 
 #define _USE_MATH_DEFINES
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -38,6 +39,52 @@ LuminaryResult mesh_destroy(Mesh** mesh) {
     __FAILURE_HANDLE(host_free(&(*mesh)->data.material_id_buffer));
 
   __FAILURE_HANDLE(host_free(mesh));
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult mesh_compute_properties(Mesh* mesh) {
+  __CHECK_NULL_ARGUMENT(mesh);
+
+  const uint32_t triangle_count = mesh->data.triangle_count;
+  if (triangle_count == 0 || mesh->data.vertex_buffer == NULL) {
+    memset(&mesh->properties, 0, sizeof(LuminaryMeshProperties));
+    return LUMINARY_SUCCESS;
+  }
+
+  vec3 bounds_min = {.x = FLT_MAX, .y = FLT_MAX, .z = FLT_MAX};
+  vec3 bounds_max = {.x = -FLT_MAX, .y = -FLT_MAX, .z = -FLT_MAX};
+
+  const uint32_t vertex_count = triangle_count * 3;
+  const float* vertices       = mesh->data.vertex_buffer;
+
+  for (uint32_t i = 0; i < vertex_count; i++) {
+    const float x = vertices[i * 3 + 0];
+    const float y = vertices[i * 3 + 1];
+    const float z = vertices[i * 3 + 2];
+
+    if (x < bounds_min.x)
+      bounds_min.x = x;
+    if (y < bounds_min.y)
+      bounds_min.y = y;
+    if (z < bounds_min.z)
+      bounds_min.z = z;
+
+    if (x > bounds_max.x)
+      bounds_max.x = x;
+    if (y > bounds_max.y)
+      bounds_max.y = y;
+    if (z > bounds_max.z)
+      bounds_max.z = z;
+  }
+
+  mesh->properties.bounds_min = bounds_min;
+  mesh->properties.bounds_max = bounds_max;
+  mesh->properties.center     = (vec3) {
+    .x = 0.5f * (bounds_min.x + bounds_max.x),
+    .y = 0.5f * (bounds_min.y + bounds_max.y),
+    .z = 0.5f * (bounds_min.z + bounds_max.z),
+  };
 
   return LUMINARY_SUCCESS;
 }
@@ -109,10 +156,11 @@ LuminaryResult mesh_instance_to_public_api_instance(LuminaryInstance* instance, 
   __CHECK_NULL_ARGUMENT(instance);
   __CHECK_NULL_ARGUMENT(mesh_instance);
 
-  const LuminaryInstance converted_instance = (LuminaryInstance) {.mesh_id  = mesh_instance->mesh_id,
-                                                                  .position = mesh_instance->translation,
-                                                                  .scale    = mesh_instance->scale,
-                                                                  .rotation = mesh_instance->rotation};
+  const LuminaryInstance converted_instance = (LuminaryInstance) {
+    .mesh_id  = mesh_instance->mesh_id,
+    .position = mesh_instance->translation,
+    .scale    = mesh_instance->scale,
+    .rotation = mesh_instance->rotation};
 
   memcpy(instance, &converted_instance, sizeof(LuminaryInstance));
 

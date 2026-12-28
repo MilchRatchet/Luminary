@@ -1214,6 +1214,24 @@ LuminaryResult luminary_host_get_mesh_name(Host* host, uint32_t id, const char**
   return LUMINARY_SUCCESS;
 }
 
+LuminaryResult luminary_host_get_mesh_properties(Host* host, uint32_t id, LuminaryMeshProperties* properties) {
+  LUMINARY_HOST_API_ENTRY
+
+  __CHECK_NULL_ARGUMENT(host);
+  __CHECK_NULL_ARGUMENT(properties);
+
+  uint32_t num_meshes;
+  __FAILURE_HANDLE(array_get_num_elements(host->meshes, &num_meshes));
+
+  if (id >= num_meshes) {
+    __RETURN_ERROR(LUMINARY_ERROR_INVALID_API_ARGUMENT, "Mesh ID %u is out of bounds (num_meshes=%u).", id, num_meshes);
+  }
+
+  *properties = host->meshes[id]->properties;
+
+  return LUMINARY_SUCCESS;
+}
+
 LuminaryResult luminary_host_get_num_meshes(Host* host, uint32_t* num_meshes) {
   LUMINARY_HOST_API_ENTRY
 

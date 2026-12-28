@@ -11,6 +11,7 @@
 #include "mouse_state.h"
 #include "render_region.h"
 #include "text_renderer.h"
+#include "transform_gizmo.h"
 #include "ui_renderer.h"
 #include "user_interface.h"
 #include "utils.h"
@@ -81,6 +82,7 @@ struct Display {
   LuminaryOutputRequestHandle output_request_handle;
   LuminaryImageFileFormat image_file_format;
   RenderRegion* region;
+  TransformGizmo* transform_gizmo;
   const uint32_t* splash_screen;
   DisplayZoomHandler* zoom_handler;
   FileDialogHandler* scene_file_path;

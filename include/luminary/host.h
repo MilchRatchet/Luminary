@@ -170,6 +170,7 @@ LUMINARY_API LuminaryResult luminary_host_get_instance_name(LuminaryHost* host, 
 
 LUMINARY_API LuminaryResult luminary_host_get_mesh_from_name(LuminaryHost* host, const char* name, uint32_t* id);
 LUMINARY_API LuminaryResult luminary_host_get_mesh_name(LuminaryHost* host, uint32_t id, const char** name);
+LUMINARY_API LuminaryResult luminary_host_get_mesh_properties(LuminaryHost* host, uint32_t id, LuminaryMeshProperties* properties);
 
 LUMINARY_API LuminaryResult luminary_host_get_num_meshes(LuminaryHost* host, uint32_t* num_meshes);
 LUMINARY_API LuminaryResult luminary_host_get_num_materials(LuminaryHost* host, uint32_t* num_materials);

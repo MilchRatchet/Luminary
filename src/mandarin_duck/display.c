@@ -121,6 +121,8 @@ static SDL_HitTestResult _display_sdl_hittestcallback(SDL_Window* window, const 
   is_draggable &= ctrl_down == false;
   is_draggable &= right_mouse_down == false;
   is_draggable &= display->is_maximized == false;
+  is_draggable &= (display->transform_gizmo == NULL)
+                  || ((display->transform_gizmo->is_hovered == false) && (display->transform_gizmo->is_dragging == false));
 
   return (is_draggable) ? SDL_HITTEST_DRAGGABLE : SDL_HITTEST_NORMAL;
 }
@@ -197,6 +199,7 @@ void display_create(Display** _display, uint32_t requested_window_width, uint32_
   ui_renderer_create(&display->ui_renderer);
   text_renderer_create(&display->text_renderer);
   render_region_create(&display->region);
+  transform_gizmo_create(&display->transform_gizmo);
   display_zoom_handler_create(&display->zoom_handler);
   file_dialog_handler_create(&display->scene_file_path);
   file_dialog_handler_create(&display->entity_properties_path);
@@ -421,6 +424,7 @@ void display_destroy(Display** display) {
   ui_renderer_destroy(&(*display)->ui_renderer);
   text_renderer_destroy(&(*display)->text_renderer);
   render_region_destroy(&(*display)->region);
+  transform_gizmo_destroy(&(*display)->transform_gizmo);
   display_zoom_handler_destroy(&(*display)->zoom_handler);
   file_dialog_handler_destroy(&(*display)->scene_file_path);
   file_dialog_handler_destroy(&(*display)->entity_properties_path);

@@ -14,6 +14,7 @@ struct TriangleGeomData {
 struct Mesh {
   uint32_t id;
   TriangleGeomData data;
+  LuminaryMeshProperties properties;
 } typedef Mesh;
 
 struct MeshInstance {
@@ -26,6 +27,7 @@ struct MeshInstance {
 
 LuminaryResult mesh_create(Mesh** mesh);
 LuminaryResult mesh_destroy(Mesh** mesh);
+LuminaryResult mesh_compute_properties(Mesh* mesh);
 
 LuminaryResult mesh_instance_get_default(MeshInstance* instance);
 LuminaryResult mesh_instance_check_for_dirty(const MeshInstance* input, const MeshInstance* old, bool* dirty);

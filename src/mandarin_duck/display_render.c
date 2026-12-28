@@ -134,6 +134,8 @@ void display_render(Display* display, LuminaryHost* host) {
 
   _display_render_output(display, host);
 
+  transform_gizmo_render(display->transform_gizmo, display, host);
+
   WindowVisibilityMask visibility_mask = display_get_window_visibility_mask(display);
   user_interface_render(display->ui, display, visibility_mask);
 }

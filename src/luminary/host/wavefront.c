@@ -1253,6 +1253,8 @@ LuminaryResult wavefront_content_get_meshes(
 
   mesh->data.triangle_count = new_triangle_count;
 
+  __FAILURE_HANDLE(mesh_compute_properties(mesh));
+
   __FAILURE_HANDLE(array_get_num_elements(*meshes, &mesh->id));
 
   uint32_t num_mesh_names;

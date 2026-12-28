@@ -268,12 +268,20 @@ void display_handle_inputs(Display* display, LuminaryHost* host, float time_step
 
   WindowVisibilityMask visibility_mask = display_get_window_visibility_mask(display);
   UserInterfaceStatus ui_status        = user_interface_handle_inputs(display->ui, display, host, visibility_mask);
+
+  const bool gizmo_blocked = ui_status.received_hover || ui_status.received_mouse_action || ui_status.received_keyboard_action;
+  const bool gizmo_active  = transform_gizmo_handle_inputs(display->transform_gizmo, display, host, gizmo_blocked);
+  if (gizmo_active) {
+    ui_status.received_hover        = true;
+    ui_status.received_mouse_action = true;
+  }
+
   _display_handle_viewport_actions(display, host, ui_status);
 
   if (display->active_camera_movement) {
     camera_handler_update(display->camera_handler, host, display->keyboard_state, display->mouse_state, time_step);
   }
-  else if (ui_status.received_keyboard_action == false) {
+  else if (ui_status.received_keyboard_action == false && gizmo_active == false) {
     const bool ctrl_down = display->keyboard_state->keys[SDL_SCANCODE_LCTRL].down || display->keyboard_state->keys[SDL_SCANCODE_RCTRL].down;
     if (ui_status.received_hover == false && ui_status.received_mouse_action == false) {
       display_zoom_handler_update(display->zoom_handler, display->mouse_state, ctrl_down);

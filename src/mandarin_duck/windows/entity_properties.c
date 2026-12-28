@@ -1493,6 +1493,20 @@ static void _window_entity_properties_instance_action(Window* window, Display* d
   LuminaryInstance instance;
   LUM_FAILURE_HANDLE(luminary_host_get_instance(host, display->select_pixel_data.instance_id, &instance));
 
+  static const char* const gizmo_mode_names[TRANSFORM_GIZMO_MODE_COUNT] = {
+    [TRANSFORM_GIZMO_MODE_TRANSLATE] = "Translate (G)",
+    [TRANSFORM_GIZMO_MODE_ROTATE]    = "Rotate (R)",
+    [TRANSFORM_GIZMO_MODE_SCALE]     = "Scale (S)",
+  };
+
+  bool prev_write_access = data.write_access;
+  data.write_access      = true;
+  uint32_t gizmo_mode    = (uint32_t) display->transform_gizmo->mode;
+  if (_window_entity_properties_add_dropdown(data, "Gizmo Mode", TRANSFORM_GIZMO_MODE_COUNT, (char**) gizmo_mode_names, &gizmo_mode)) {
+    transform_gizmo_set_mode(display->transform_gizmo, (TransformGizmoMode) gizmo_mode);
+  }
+  data.write_access = prev_write_access;
+
   bool update_data = false;
 
   update_data |=
