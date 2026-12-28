@@ -14,29 +14,35 @@
 #include "utils.h"
 
 static LuminaryResult _optix_bvh_compute_transform(Quaternion rotation, vec3 scale, vec3 offset, float transformation[12]) {
-  const float x2    = rotation.x * rotation.x;
-  const float y2    = rotation.y * rotation.y;
-  const float z2    = rotation.z * rotation.z;
-  const float w2    = rotation.w * rotation.w;
-  const float xy    = rotation.x * rotation.y;
-  const float xz    = rotation.x * rotation.z;
-  const float xw    = rotation.x * rotation.w;
-  const float yz    = rotation.y * rotation.z;
-  const float yw    = rotation.y * rotation.w;
-  const float zw    = rotation.z * rotation.w;
-  const float denom = 2.0f / (x2 + y2 + z2 + w2);
+  // Quantize and dequantize identically to device_struct_instance_transform_convert + quaternion16_apply
+  // so OptiX BVH geometry matches device-side shading positions without self-intersection artifacts.
+  const float qx = (float) ((uint16_t) (((1.0f - rotation.x) * 0x7FFF) + 0.5f)) * (1.0f / 0x7FFF) - 1.0f;
+  const float qy = (float) ((uint16_t) (((1.0f - rotation.y) * 0x7FFF) + 0.5f)) * (1.0f / 0x7FFF) - 1.0f;
+  const float qz = (float) ((uint16_t) (((1.0f - rotation.z) * 0x7FFF) + 0.5f)) * (1.0f / 0x7FFF) - 1.0f;
+  const float qw = (float) ((uint16_t) (((1.0f + rotation.w) * 0x7FFF) + 0.5f)) * (1.0f / 0x7FFF) - 1.0f;
 
-  transformation[0]  = scale.x * (1.0f - denom * (y2 + z2));
-  transformation[1]  = scale.y * (denom * (xy + zw));
-  transformation[2]  = scale.z * (denom * (xz - yw));
+  const float x2 = qx * qx;
+  const float y2 = qy * qy;
+  const float z2 = qz * qz;
+  const float w2 = qw * qw;
+  const float xy = qx * qy;
+  const float xz = qx * qz;
+  const float xw = qx * qw;
+  const float yz = qy * qz;
+  const float yw = qy * qw;
+  const float zw = qz * qw;
+
+  transformation[0]  = scale.x * (w2 + x2 - y2 - z2);
+  transformation[1]  = scale.y * (2.0f * (xy - zw));
+  transformation[2]  = scale.z * (2.0f * (xz + yw));
   transformation[3]  = offset.x;
-  transformation[4]  = scale.x * (denom * (xy - zw));
-  transformation[5]  = scale.y * (1.0f - denom * (x2 + z2));
-  transformation[6]  = scale.z * (denom * (yz + xw));
+  transformation[4]  = scale.x * (2.0f * (xy + zw));
+  transformation[5]  = scale.y * (w2 - x2 + y2 - z2);
+  transformation[6]  = scale.z * (2.0f * (yz - xw));
   transformation[7]  = offset.y;
-  transformation[8]  = scale.x * (denom * (xz + yw));
-  transformation[9]  = scale.y * (denom * (yz - xw));
-  transformation[10] = scale.z * (1.0f - denom * (x2 + y2));
+  transformation[8]  = scale.x * (2.0f * (xz - yw));
+  transformation[9]  = scale.y * (2.0f * (yz + xw));
+  transformation[10] = scale.z * (w2 - x2 - y2 + z2);
   transformation[11] = offset.z;
 
   return LUMINARY_SUCCESS;

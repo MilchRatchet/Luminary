@@ -538,15 +538,15 @@ LUMINARY_FUNCTION vec3 transform_apply_absolute_inv(const DeviceTransform trans,
 }
 
 LUMINARY_FUNCTION vec3 transform_apply_relative(const DeviceTransform trans, const vec3 v) {
-  return mul_vector(transform_apply_rotation(trans, v), trans.scale);
+  return transform_apply_rotation(trans, mul_vector(v, trans.scale));
 }
 
 LUMINARY_FUNCTION vec3 transform_apply_relative_inv(const DeviceTransform trans, const vec3 v) {
-  return transform_apply_rotation_inv(trans, mul_vector(v, inv_vector(trans.scale)));
+  return mul_vector(transform_apply_rotation_inv(trans, v), inv_vector(trans.scale));
 }
 
 LUMINARY_FUNCTION vec3 transform_apply_normal(const DeviceTransform trans, const vec3 normal) {
-  return normalize_vector(mul_vector(transform_apply_rotation(trans, normal), inv_vector(trans.scale)));
+  return normalize_vector(transform_apply_rotation(trans, mul_vector(normal, inv_vector(trans.scale))));
 }
 
 LUMINARY_FUNCTION vec3 transform_apply(const DeviceTransform trans, const vec3 v) {
