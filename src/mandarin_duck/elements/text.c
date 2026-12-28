@@ -15,7 +15,7 @@ static void _element_text_render_func(Element* text, Display* display) {
   const uint32_t padding_x = data->center_x ? text->width >> 1 : 0;
   const uint32_t padding_y = data->center_y ? text->height >> 1 : 0;
 
-  const uint32_t text_color = (data->is_clickable) ? MD_COLOR_GRAY : MD_COLOR_WHITE;
+  const uint32_t text_color = data->use_custom_color ? data->color : ((data->is_clickable) ? MD_COLOR_GRAY : MD_COLOR_WHITE);
 
   text_renderer_render(
     display->text_renderer, display, data->text, TEXT_RENDERER_FONT_REGULAR, text_color, text->x + padding_x, text->y + padding_y,
@@ -33,12 +33,13 @@ bool element_text(Window* window, Display* display, const MouseState* mouse_stat
 
   ElementTextData* data = (ElementTextData*) &text.data;
 
-  data->color        = args.color;
-  data->size         = args.size;
-  data->center_x     = args.center_x;
-  data->center_y     = args.center_y;
-  data->cache_text   = args.cache_text;
-  data->is_clickable = args.is_clickable;
+  data->color            = args.color;
+  data->size             = args.size;
+  data->center_x         = args.center_x;
+  data->center_y         = args.center_y;
+  data->cache_text       = args.cache_text;
+  data->is_clickable     = args.is_clickable;
+  data->use_custom_color = args.use_custom_color;
 
   const size_t text_size = strlen(args.text);
 

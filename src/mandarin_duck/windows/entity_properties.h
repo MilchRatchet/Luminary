@@ -19,5 +19,6 @@ enum WindowEntityPropertiesType {
 } typedef WindowEntityPropertiesType;
 
 void window_entity_properties_create(Window** window, WindowEntityPropertiesType type);
+void window_entity_properties_release_previews(void);
 
 #endif /* MANDARIN_DUCK_WINDOWS_ENTITY_PROPERTIES_H */

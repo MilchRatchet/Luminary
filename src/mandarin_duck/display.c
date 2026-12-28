@@ -186,6 +186,10 @@ void display_create(Display** _display, uint32_t requested_window_width, uint32_
 
   display->mouse_mode = DISPLAY_MOUSE_MODE_DEFAULT;
 
+  display->select_pixel_data.pixel_query_is_valid = false;
+  display->select_pixel_data.instance_id          = 0xFFFFFFFF;
+  display->select_pixel_data.material_id          = 0xFFFF;
+
   display_set_mouse_visible(display, display->show_ui);
 
   display_render_init(display);

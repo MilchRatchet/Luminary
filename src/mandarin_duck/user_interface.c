@@ -8,6 +8,7 @@
 #include "windows/entity_properties.h"
 #include "windows/frametime.h"
 #include "windows/renderer_status.h"
+#include "windows/scene_list.h"
 #include "windows/sidebar.h"
 
 ////////////////////////////////////////////////////////////////////
@@ -25,6 +26,16 @@ static void _user_interface_setup(UserInterface* ui) {
 
     LUM_FAILURE_HANDLE(array_get_num_elements(ui->windows, &entity_property_window_ids[entity_property_type]));
     LUM_FAILURE_HANDLE(array_push(&ui->windows, &window_entity_properties));
+  }
+
+  uint32_t scene_list_window_ids[WINDOW_SCENE_LIST_TYPE_COUNT];
+
+  for (uint32_t scene_list_type = 0; scene_list_type < WINDOW_SCENE_LIST_TYPE_COUNT; scene_list_type++) {
+    Window* window_scene_list;
+    window_scene_list_create(&window_scene_list, (WindowSceneListType) scene_list_type);
+
+    LUM_FAILURE_HANDLE(array_get_num_elements(ui->windows, &scene_list_window_ids[scene_list_type]));
+    LUM_FAILURE_HANDLE(array_push(&ui->windows, &window_scene_list));
   }
 
   Window* window_caption_controls;
@@ -61,6 +72,15 @@ static void _user_interface_setup(UserInterface* ui) {
   }
 
   LUM_FAILURE_HANDLE(array_push(&ui->windows, &window_sidebar_entities));
+
+  Window* window_sidebar_scene_lists;
+  window_sidebar_create(&window_sidebar_scene_lists, WINDOW_SIDEBAR_TYPE_SCENE_LISTS);
+
+  for (uint32_t scene_list_type = 0; scene_list_type < WINDOW_SCENE_LIST_TYPE_COUNT; scene_list_type++) {
+    window_sidebar_register_scene_list_window_id(window_sidebar_scene_lists, scene_list_type, scene_list_window_ids[scene_list_type]);
+  }
+
+  LUM_FAILURE_HANDLE(array_push(&ui->windows, &window_sidebar_scene_lists));
 
   Window* window_sidebar_mouse_modes;
   window_sidebar_create(&window_sidebar_mouse_modes, WINDOW_SIDEBAR_TYPE_MOUSE_MODES);
@@ -227,6 +247,9 @@ void user_interface_destroy(UserInterface** ui) {
   MD_CHECK_NULL_ARGUMENT(*ui);
 
   mouse_state_destroy(&(*ui)->mouse_state);
+
+  window_scene_list_release_previews();
+  window_entity_properties_release_previews();
 
   uint32_t num_windows;
   LUM_FAILURE_HANDLE(array_get_num_elements((*ui)->windows, &num_windows));

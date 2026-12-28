@@ -275,7 +275,9 @@ void display_handle_inputs(Display* display, LuminaryHost* host, float time_step
   }
   else if (ui_status.received_keyboard_action == false) {
     const bool ctrl_down = display->keyboard_state->keys[SDL_SCANCODE_LCTRL].down || display->keyboard_state->keys[SDL_SCANCODE_RCTRL].down;
-    display_zoom_handler_update(display->zoom_handler, display->mouse_state, ctrl_down);
+    if (ui_status.received_hover == false && ui_status.received_mouse_action == false) {
+      display_zoom_handler_update(display->zoom_handler, display->mouse_state, ctrl_down);
+    }
     render_region_handle_inputs(display->region, display, host, display->mouse_state, display->keyboard_state);
   }
 }

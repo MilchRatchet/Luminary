@@ -16,6 +16,8 @@ enum TextureFilterMode { TEXTURE_FILTER_MODE_POINT, TEXTURE_FILTER_MODE_LINEAR }
 enum TextureMipmapMode { TEXTURE_MIPMAP_MODE_NONE, TEXTURE_MIPMAP_MODE_GENERATE } typedef TextureMipmapMode;
 enum TextureReadMode { TEXTURE_READ_MODE_NORMALIZED, TEXTURE_READ_MODE_ELEMENT } typedef TextureReadMode;
 
+#define TEXTURE_PREVIEW_MAX_SIZE 64
+
 struct Texture {
   TextureStatus status;
   uint32_t width;
@@ -35,6 +37,9 @@ struct Texture {
   uint32_t num_components;
   void* async_work_data;
   bool is_memory_owner;
+  uint32_t* preview_pixels;
+  uint32_t preview_width;
+  uint32_t preview_height;
 } typedef Texture;
 
 LuminaryResult texture_create(Texture** texture);
@@ -43,6 +48,7 @@ LuminaryResult texture_fill(
 LuminaryResult texture_set_memory_owner(Texture* tex, bool is_memory_owner);
 LuminaryResult texture_invalidate(Texture* texture);
 LuminaryResult texture_is_valid(const Texture* texture, bool* is_valid);
+LuminaryResult texture_generate_preview(Texture* texture);
 LuminaryResult texture_load_async(Texture* texture, Queue* queue, const char* path);
 LuminaryResult texture_await(const Texture* texture);
 LuminaryResult texture_destroy(Texture** tex);

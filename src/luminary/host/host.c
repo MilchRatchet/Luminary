@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "camera.h"
+#include "host_material_preview.h"
 #include "internal_error.h"
 #include "internal_host.h"
 #include "internal_path.h"
@@ -1076,6 +1077,31 @@ LuminaryResult luminary_host_get_material_from_name(Host* host, const char* name
   return LUMINARY_SUCCESS;
 }
 
+LuminaryResult luminary_host_get_material_name(Host* host, uint16_t id, const char** name) {
+  LUMINARY_HOST_API_ENTRY
+
+  __CHECK_NULL_ARGUMENT(host);
+  __CHECK_NULL_ARGUMENT(name);
+
+  *name = NULL;
+
+  bool found;
+  __FAILURE_HANDLE(dictionary_find_by_id(host->material_name_dict, id, name, &found));
+
+  if (found == false) {
+    *name = NULL;
+  }
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult luminary_host_request_material_preview(
+  Host* host, uint16_t material_id, uint32_t width, uint32_t height, uint32_t* pixels, LuminaryPromise** promise) {
+  LUMINARY_HOST_API_ENTRY
+
+  return host_material_preview_request(host, material_id, width, height, pixels, promise);
+}
+
 LuminaryResult luminary_host_get_instance(Host* host, uint32_t id, LuminaryInstance* instance) {
   LUMINARY_HOST_API_ENTRY
 
@@ -1135,6 +1161,24 @@ LuminaryResult luminary_host_get_instance_from_name(LuminaryHost* host, const ch
   return LUMINARY_SUCCESS;
 }
 
+LuminaryResult luminary_host_get_instance_name(Host* host, uint32_t id, const char** name) {
+  LUMINARY_HOST_API_ENTRY
+
+  __CHECK_NULL_ARGUMENT(host);
+  __CHECK_NULL_ARGUMENT(name);
+
+  *name = NULL;
+
+  bool found;
+  __FAILURE_HANDLE(dictionary_find_by_id(host->mesh_instance_name_dict, id, name, &found));
+
+  if (found == false) {
+    *name = NULL;
+  }
+
+  return LUMINARY_SUCCESS;
+}
+
 LuminaryResult luminary_host_get_mesh_from_name(LuminaryHost* host, const char* name, uint32_t* id) {
   LUMINARY_HOST_API_ENTRY
 
@@ -1147,6 +1191,24 @@ LuminaryResult luminary_host_get_mesh_from_name(LuminaryHost* host, const char* 
 
   if (found == false) {
     *id = MESH_ID_INVALID;
+  }
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult luminary_host_get_mesh_name(Host* host, uint32_t id, const char** name) {
+  LUMINARY_HOST_API_ENTRY
+
+  __CHECK_NULL_ARGUMENT(host);
+  __CHECK_NULL_ARGUMENT(name);
+
+  *name = NULL;
+
+  bool found;
+  __FAILURE_HANDLE(dictionary_find_by_id(host->mesh_name_dict, id, name, &found));
+
+  if (found == false) {
+    *name = NULL;
   }
 
   return LUMINARY_SUCCESS;
@@ -1480,6 +1542,43 @@ LuminaryResult luminary_host_get_texture(LuminaryHost* host, LuminaryPath* path,
   __FAILURE_HANDLE(texture_load_async(tex, host->work_queue, tex_file_path));
 
   *id = new_texture_id;
+
+  return LUMINARY_SUCCESS;
+}
+
+LuminaryResult luminary_host_get_texture_preview(Host* host, uint16_t id, const uint32_t** pixels, uint32_t* width, uint32_t* height) {
+  LUMINARY_HOST_API_ENTRY
+
+  __CHECK_NULL_ARGUMENT(host);
+  __CHECK_NULL_ARGUMENT(pixels);
+  __CHECK_NULL_ARGUMENT(width);
+  __CHECK_NULL_ARGUMENT(height);
+
+  *pixels = NULL;
+  *width  = 0;
+  *height = 0;
+
+  if (id == TEXTURE_ID_INVALID || host->textures == NULL) {
+    return LUMINARY_SUCCESS;
+  }
+
+  uint32_t tex_count = 0;
+  __FAILURE_HANDLE(array_get_num_elements(host->textures, &tex_count));
+
+  if (id >= tex_count) {
+    return LUMINARY_SUCCESS;
+  }
+
+  atomic_thread_fence(memory_order_acquire);
+
+  const Texture* tex = host->textures[id];
+  if (tex == NULL || tex->status != TEXTURE_STATUS_NONE || tex->preview_pixels == NULL) {
+    return LUMINARY_SUCCESS;
+  }
+
+  *pixels = tex->preview_pixels;
+  *width  = tex->preview_width;
+  *height = tex->preview_height;
 
   return LUMINARY_SUCCESS;
 }

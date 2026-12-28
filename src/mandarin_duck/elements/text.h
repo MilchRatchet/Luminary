@@ -16,6 +16,7 @@ struct ElementTextData {
   uint32_t highlight_padding;
   bool cache_text;
   bool is_clickable;
+  bool use_custom_color;
 } typedef ElementTextData;
 static_assert(sizeof(ElementTextData) <= ELEMENT_DATA_SECTION_SIZE, "Element data exceeds allocated size.");
 
@@ -29,6 +30,7 @@ struct ElementTextArgs {
   bool cache_text;
   bool auto_size;
   bool is_clickable;
+  bool use_custom_color;
 } typedef ElementTextArgs;
 
 bool element_text(Window* window, Display* display, const MouseState* mouse_state, ElementTextArgs args);

@@ -155,18 +155,33 @@ LUMINARY_API LuminaryResult luminary_host_set_particles(LuminaryHost* host, cons
 LUMINARY_API LuminaryResult luminary_host_get_material(LuminaryHost* host, uint16_t id, LuminaryMaterial* material);
 LUMINARY_API LuminaryResult luminary_host_set_material(LuminaryHost* host, uint16_t id, const LuminaryMaterial* material);
 LUMINARY_API LuminaryResult luminary_host_get_material_from_name(LuminaryHost* host, const char* name, uint16_t* id);
+LUMINARY_API LuminaryResult luminary_host_get_material_name(LuminaryHost* host, uint16_t id, const char** name);
+/*
+ * Requests a deferred material preview render into a caller-provided ARGB8 pixel buffer (width * height pixels, tightly packed).
+ * Keep `pixels` valid until the returned promise completes. Release the returned promise with luminary_promise_release.
+ */
+LUMINARY_API LuminaryResult luminary_host_request_material_preview(
+  LuminaryHost* host, uint16_t material_id, uint32_t width, uint32_t height, uint32_t* pixels, LuminaryPromise** promise);
 
 LUMINARY_API LuminaryResult luminary_host_get_instance(LuminaryHost* host, uint32_t id, LuminaryInstance* instance);
 LUMINARY_API LuminaryResult luminary_host_set_instance(LuminaryHost* host, uint32_t id, const LuminaryInstance* instance);
 LUMINARY_API LuminaryResult luminary_host_get_instance_from_name(LuminaryHost* host, const char* name, uint32_t* id);
+LUMINARY_API LuminaryResult luminary_host_get_instance_name(LuminaryHost* host, uint32_t id, const char** name);
 
 LUMINARY_API LuminaryResult luminary_host_get_mesh_from_name(LuminaryHost* host, const char* name, uint32_t* id);
+LUMINARY_API LuminaryResult luminary_host_get_mesh_name(LuminaryHost* host, uint32_t id, const char** name);
 
 LUMINARY_API LuminaryResult luminary_host_get_num_meshes(LuminaryHost* host, uint32_t* num_meshes);
 LUMINARY_API LuminaryResult luminary_host_get_num_materials(LuminaryHost* host, uint32_t* num_materials);
 LUMINARY_API LuminaryResult luminary_host_get_num_instances(LuminaryHost* host, uint32_t* num_instances);
 
 LUMINARY_API LuminaryResult luminary_host_get_texture(LuminaryHost* host, LuminaryPath* path, uint16_t* id);
+/*
+ * Returns a read-only pointer to a precomputed ARGB8 preview for the given texture ID.
+ * If the texture is invalid, still loading, or has no preview, writes NULL to *pixels and 0 to *width and *height.
+ */
+LUMINARY_API LuminaryResult
+  luminary_host_get_texture_preview(LuminaryHost* host, uint16_t id, const uint32_t** pixels, uint32_t* width, uint32_t* height);
 
 LUMINARY_API LuminaryResult luminary_host_save_as_lumV5(LuminaryHost* host, LuminaryPath* path);
 

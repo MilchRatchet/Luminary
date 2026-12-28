@@ -12,6 +12,7 @@
 #include "elements/separator.h"
 #include "elements/slider.h"
 #include "elements/text.h"
+#include "elements/texture_preview.h"
 
 struct WindowEntityPropertiesPassingData {
   Window* window;
@@ -1204,6 +1205,76 @@ static void _window_entity_properties_particles_action(
   LUM_FAILURE_HANDLE(luminary_host_release_scene_lock(host));
 }
 
+#define MATERIAL_PROPERTIES_PREVIEW_SIZE 128
+#define MATERIAL_PROPERTIES_TEXTURE_PREVIEW_SIZE 44
+
+static void _window_entity_properties_add_texture_preview(
+  WindowEntityPropertiesPassingData data, LuminaryHost* host, const char* text, uint16_t tex_id) {
+  const uint32_t* pixels = NULL;
+  uint32_t tex_w         = 0;
+  uint32_t tex_h         = 0;
+  LUM_FAILURE_HANDLE(luminary_host_get_texture_preview(host, tex_id, &pixels, &tex_w, &tex_h));
+
+  window_push_section(data.window, MATERIAL_PROPERTIES_TEXTURE_PREVIEW_SIZE + 4, 0);
+  {
+    element_text(
+      data.window, data.display, data.mouse_state,
+      (ElementTextArgs) {
+        .color        = 0xFFFFFFFF,
+        .size         = (ElementSize) {.rel_width = 0.4f, .rel_height = 1.0f},
+        .text         = text,
+        .center_x     = false,
+        .center_y     = true,
+        .highlighting = false,
+        .cache_text   = true,
+        .auto_size    = false,
+        .is_clickable = false,
+      });
+
+    if (pixels != NULL && tex_w > 0 && tex_h > 0) {
+      element_texture_preview(
+        data.window, data.mouse_state,
+        (ElementTexturePreviewArgs) {
+          .size   = (ElementSize) {.width = MATERIAL_PROPERTIES_TEXTURE_PREVIEW_SIZE, .height = MATERIAL_PROPERTIES_TEXTURE_PREVIEW_SIZE},
+          .pixels = pixels,
+          .src_width   = tex_w,
+          .src_height  = tex_h,
+          .draw_border = true,
+          .alpha_blend = false,
+        });
+    }
+    else {
+      element_text(
+        data.window, data.display, data.mouse_state,
+        (ElementTextArgs) {
+          .color            = MD_COLOR_GRAY,
+          .size             = (ElementSize) {.rel_width = 0.6f, .rel_height = 1.0f},
+          .text             = "Loading...",
+          .center_x         = false,
+          .center_y         = true,
+          .highlighting     = false,
+          .cache_text       = true,
+          .auto_size        = false,
+          .is_clickable     = false,
+          .use_custom_color = true,
+        });
+    }
+  }
+  window_pop_section(data.window);
+}
+
+struct MaterialPropertiesPreviewState {
+  bool initialized;
+  uint16_t material_id;
+  LuminaryMaterial material_snapshot;
+  bool has_image;
+  bool in_flight;
+  LuminaryPromise* promise;
+  uint32_t pixels[MATERIAL_PROPERTIES_PREVIEW_SIZE * MATERIAL_PROPERTIES_PREVIEW_SIZE];
+} typedef MaterialPropertiesPreviewState;
+
+static MaterialPropertiesPreviewState g_material_properties_preview;
+
 static void _window_entity_properties_material_action(Window* window, Display* display, LuminaryHost* host, const MouseState* mouse_state) {
   MD_CHECK_NULL_ARGUMENT(window);
   MD_CHECK_NULL_ARGUMENT(display);
@@ -1245,6 +1316,62 @@ static void _window_entity_properties_material_action(Window* window, Display* d
   LuminaryMaterial material;
   LUM_FAILURE_HANDLE(luminary_host_get_material(host, display->select_pixel_data.material_id, &material));
 
+  const uint16_t selected_material_id = display->select_pixel_data.material_id;
+  if (g_material_properties_preview.in_flight && g_material_properties_preview.promise != NULL) {
+    bool completed = false;
+    LUM_FAILURE_HANDLE(luminary_promise_try_await(g_material_properties_preview.promise, &completed));
+    if (completed) {
+      LUM_FAILURE_HANDLE(luminary_promise_release(&g_material_properties_preview.promise));
+      g_material_properties_preview.in_flight = false;
+      g_material_properties_preview.has_image = true;
+    }
+  }
+
+  const bool preview_needs_update = (g_material_properties_preview.initialized == false)
+                                    || (g_material_properties_preview.material_id != selected_material_id)
+                                    || (memcmp(&g_material_properties_preview.material_snapshot, &material, sizeof(LuminaryMaterial)) != 0);
+
+  if (preview_needs_update && g_material_properties_preview.in_flight == false) {
+    if (g_material_properties_preview.material_id != selected_material_id) {
+      g_material_properties_preview.has_image = false;
+    }
+    g_material_properties_preview.initialized       = true;
+    g_material_properties_preview.material_id       = selected_material_id;
+    g_material_properties_preview.material_snapshot = material;
+
+    const LuminaryResult res = luminary_host_request_material_preview(
+      host, selected_material_id, MATERIAL_PROPERTIES_PREVIEW_SIZE, MATERIAL_PROPERTIES_PREVIEW_SIZE, g_material_properties_preview.pixels,
+      &g_material_properties_preview.promise);
+    if (res == LUMINARY_SUCCESS) {
+      g_material_properties_preview.in_flight = true;
+    }
+  }
+
+  window_push_section(window, MATERIAL_PROPERTIES_PREVIEW_SIZE, 0);
+  {
+    WindowContext* preview_context = window->context_stack + window->context_stack_ptr;
+
+    if (g_material_properties_preview.has_image) {
+      if (preview_context->width > MATERIAL_PROPERTIES_PREVIEW_SIZE) {
+        window_margin(window, (preview_context->width - MATERIAL_PROPERTIES_PREVIEW_SIZE) >> 1);
+      }
+
+      element_texture_preview(
+        window, mouse_state,
+        (ElementTexturePreviewArgs) {
+          .size        = (ElementSize) {.width = MATERIAL_PROPERTIES_PREVIEW_SIZE, .height = MATERIAL_PROPERTIES_PREVIEW_SIZE},
+          .pixels      = g_material_properties_preview.pixels,
+          .src_width   = MATERIAL_PROPERTIES_PREVIEW_SIZE,
+          .src_height  = MATERIAL_PROPERTIES_PREVIEW_SIZE,
+          .draw_border = false,
+          .alpha_blend = true,
+        });
+    }
+  }
+  window_pop_section(window);
+
+  window_margin(window, 8);
+
   uint32_t base_substrate = (uint32_t) material.base_substrate;
 
   bool update_data = false;
@@ -1257,11 +1384,15 @@ static void _window_entity_properties_material_action(Window* window, Display* d
     update_data |=
       _window_entity_properties_add_slider(data, "Opacity", &material.opacity, ELEMENT_SLIDER_DATA_TYPE_FLOAT, 0.0f, 1.0f, 1.0f);
   }
+  else {
+    _window_entity_properties_add_texture_preview(data, host, "Albedo", material.albedo_tex);
+  }
 
   update_data |= _window_entity_properties_add_checkbox(data, "Emission Active", &material.emission_active);
 
   if (material.emission_active) {
     if (material.luminance_tex != 0xFFFF) {
+      _window_entity_properties_add_texture_preview(data, host, "Emission", material.luminance_tex);
       update_data |= _window_entity_properties_add_slider(
         data, "Emission Scale", &material.emission_scale, ELEMENT_SLIDER_DATA_TYPE_FLOAT, 0.0f, 1023.0f, 1.0f);
     }
@@ -1277,10 +1408,16 @@ static void _window_entity_properties_material_action(Window* window, Display* d
     update_data |=
       _window_entity_properties_add_slider(data, "Roughness", &material.roughness, ELEMENT_SLIDER_DATA_TYPE_FLOAT, 0.0f, 1.0f, 1.0f);
   }
+  else {
+    _window_entity_properties_add_texture_preview(data, host, "Roughness", material.roughness_tex);
+  }
 
   if ((LuminaryMaterialBaseSubstrate) base_substrate == LUMINARY_MATERIAL_BASE_SUBSTRATE_OPAQUE) {
     if (material.metallic_tex == 0xFFFF) {
       update_data |= _window_entity_properties_add_checkbox(data, "Metallic", &material.metallic);
+    }
+    else {
+      _window_entity_properties_add_texture_preview(data, host, "Metallic", material.metallic_tex);
     }
     if (material.metallic == false) {
       update_data |= _window_entity_properties_add_slider(
@@ -1297,6 +1434,7 @@ static void _window_entity_properties_material_action(Window* window, Display* d
   }
 
   if (material.normal_tex != 0xFFFF) {
+    _window_entity_properties_add_texture_preview(data, host, "Normal", material.normal_tex);
     update_data |= _window_entity_properties_add_checkbox(data, "Compressed Normal Map", &material.normal_map_is_compressed);
   }
 
@@ -1413,4 +1551,14 @@ void window_entity_properties_create(Window** window, WindowEntityPropertiesType
   window_create_subwindow(*window);
 
   window_allocate_memory(*window);
+}
+
+void window_entity_properties_release_previews(void) {
+  if (g_material_properties_preview.promise != NULL) {
+    LUM_FAILURE_HANDLE(luminary_promise_await(g_material_properties_preview.promise));
+    LUM_FAILURE_HANDLE(luminary_promise_release(&g_material_properties_preview.promise));
+  }
+  g_material_properties_preview.initialized = false;
+  g_material_properties_preview.has_image   = false;
+  g_material_properties_preview.in_flight   = false;
 }
